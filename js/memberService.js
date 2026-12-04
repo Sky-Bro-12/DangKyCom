@@ -54,7 +54,8 @@ const MemberService = {
         }
 
         if (needsSave) {
-            DB.saveMembers(sorted);
+            // Chỉ cập nhật cache cục bộ khi đọc danh sách để tránh ghi đè ngược lên Cloud trong lúc đồng bộ
+            DB.set(CONFIG.STORAGE_KEYS.MEMBERS, sorted);
             members = sorted;
         } else {
             members = sorted;
@@ -355,7 +356,7 @@ const MemberService = {
     permanentDeleteMember(memberId) {
         const id = Number(memberId);
         const members = DB.getMembers();
-        const member = members.find(m => m.id === id);
+        const member = members.find(m => Number(m.id) === id);
 
         if (!member) {
             return {
@@ -365,41 +366,40 @@ const MemberService = {
         }
 
         // 1. Xóa thành viên khỏi danh sách members, sau đó sắp xếp lại A-Z theo tên & đánh số mã 1..N
-        const remainingMembers = members.filter(m => m.id !== id);
+        const remainingMembers = members.filter(m => Number(m.id) !== id);
         const reindexedMembers = this.sortAndReindexMembers(remainingMembers);
-        DB.saveMembers(reindexedMembers);
+        DB.set(CONFIG.STORAGE_KEYS.MEMBERS, reindexedMembers);
 
         // 2. Xóa tài khoản người dùng liên kết trong users
         const users = DB.getUsers();
-        const relatedUsers = users.filter(u => u.memberId === id);
-        const remainingUsers = users.filter(u => u.memberId !== id);
-        DB.saveUsers(remainingUsers);
+        const relatedUsers = users.filter(u => Number(u.memberId) === id);
+        const remainingUsers = users.filter(u => Number(u.memberId) !== id);
+        DB.set(CONFIG.STORAGE_KEYS.USERS, remainingUsers);
 
         // 3. Xóa toàn bộ lịch sử đăng ký cơm trong registrations
         const registrations = DB.getRegistrations();
-        const relatedRegs = registrations.filter(r => r.memberId === id);
-        const remainingRegistrations = registrations.filter(r => r.memberId !== id);
+        const relatedRegs = registrations.filter(r => Number(r.memberId) === id);
+        const remainingRegistrations = registrations.filter(r => Number(r.memberId) !== id);
         DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, remainingRegistrations);
 
         // 4. Xóa toàn bộ lịch sử can thiệp liên quan trong histories
         const histories = DB.getHistories();
-        const relatedHistories = histories.filter(h => h.memberId === id);
-        const remainingHistories = histories.filter(h => h.memberId !== id);
+        const relatedHistories = histories.filter(h => Number(h.memberId) === id);
+        const remainingHistories = histories.filter(h => Number(h.memberId) !== id);
         DB.set(CONFIG.STORAGE_KEYS.HISTORIES, remainingHistories);
 
-        // 5. Chuẩn bị danh sách Document ID để xóa vĩnh viễn trên Cloud Firestore
+        // 5. Chuẩn bị danh sách Document ID để xóa vĩnh viễn trên Cloud Firestore (cùng lúc cập nhật lại mã thành viên còn lại)
         const userDocIds = relatedUsers.map(u => u.id ? String(u.id) : (u.userName || String(id)));
         const regDocIds = relatedRegs.map(r => `${r.mealDate}_${r.memberId}_${r.mealType}`);
         const historyDocIds = relatedHistories.map(h => String(h.id));
 
-        // Gọi xóa trên Cloud nếu có kết nối Firestore
         if (DB.isCloudReady) {
-            DB.deleteMemberFromCloud(id, userDocIds, regDocIds, historyDocIds);
+            DB.deleteMemberAndSyncToCloud(id, reindexedMembers, userDocIds, regDocIds, historyDocIds);
         }
 
         // 6. Nếu người dùng hiện tại đang đăng nhập là thành viên này thì tự động đăng xuất
         const currentUser = AuthService.getCurrentUser();
-        if (currentUser && currentUser.memberId === id) {
+        if (currentUser && Number(currentUser.memberId) === id) {
             AuthService.logout();
         }
 

@@ -10,6 +10,8 @@ const DB = {
     firestore: null,
     isCloudReady: false,
     unsubscribers: [],
+    syncedCollections: new Set(),
+    isMutatingCloud: false,
 
     // ==========================================
     // 1. TẦNG BỘ NHỚ ĐỆM CỤC BỘ (LOCAL CACHE)
@@ -148,28 +150,46 @@ const DB = {
 
         collections.forEach(col => {
             const unsub = this.firestore.collection(col.name).onSnapshot(snapshot => {
-                if (snapshot.empty && this.get(col.key, []).length > 0) {
-                    // Nếu trên Cloud rỗng mà local đã có data mẫu, tự động đẩy lên Cloud
-                    console.log(`Cloud [${col.name}] đang trống. Tự động đồng bộ từ Local lên Cloud...`);
-                    this.pushCollectionToCloud(col.name, this.get(col.key, []));
+                // Bỏ qua snapshot trung gian trong lúc đang chạy thao tác xóa/cập nhật nguyên tử
+                if (this.isMutatingCloud) {
                     return;
                 }
 
-                if (!snapshot.empty) {
-                    const cloudData = [];
-                    snapshot.forEach(doc => {
-                        cloudData.push(doc.data());
-                    });
+                const isFirstSync = !this.syncedCollections.has(col.name);
+                this.syncedCollections.add(col.name);
 
-                    // Lưu vào cache
-                    this.set(col.key, cloudData);
-
-                    // Bắn sự kiện để giao diện cập nhật ngay lập tức nếu người dùng đang xem
-                    window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: col.name } }));
-
-                    if (typeof App !== "undefined" && typeof App.refreshCurrentView === "function") {
-                        App.refreshCurrentView();
+                if (snapshot.empty) {
+                    const localData = this.get(col.key, []);
+                    if (isFirstSync && localData.length > 0) {
+                        // Lần đầu kết nối: nếu trên Cloud rỗng mà local đã có data mẫu, tự động đẩy lên Cloud
+                        console.log(`Cloud [${col.name}] đang trống. Tự động đồng bộ từ Local lên Cloud...`);
+                        this.pushCollectionToCloud(col.name, localData);
+                        return;
                     }
+                    // Nếu Cloud thực sự trống sau khi đã từng đồng bộ, xóa cache local tương ứng
+                    if (!isFirstSync && localData.length > 0) {
+                        this.set(col.key, []);
+                        window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: col.name } }));
+                        if (typeof App !== "undefined" && typeof App.refreshCurrentView === "function") {
+                            App.refreshCurrentView();
+                        }
+                    }
+                    return;
+                }
+
+                const cloudData = [];
+                snapshot.forEach(doc => {
+                    cloudData.push(doc.data());
+                });
+
+                // Lưu vào cache
+                this.set(col.key, cloudData);
+
+                // Bắn sự kiện để giao diện cập nhật ngay lập tức nếu người dùng đang xem
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: col.name } }));
+
+                if (typeof App !== "undefined" && typeof App.refreshCurrentView === "function") {
+                    App.refreshCurrentView();
                 }
             }, err => {
                 console.warn(`Lỗi lắng nghe Firestore collection [${col.name}]:`, err);
@@ -211,40 +231,103 @@ const DB = {
         }
     },
 
-    // Xóa vĩnh viễn dữ liệu thành viên trên Cloud Firestore (Phần cứng đám mây)
-    async deleteMemberFromCloud(memberId, userDocIds = [], regDocIds = [], historyDocIds = []) {
+    // Xóa vĩnh viễn dữ liệu thành viên trên Cloud Firestore và cập nhật lại danh sách thành viên còn lại trong cùng 1 batch nguyên tử
+    async deleteMemberAndSyncToCloud(memberId, reindexedMembers = [], userDocIds = [], regDocIds = [], historyDocIds = []) {
         if (!this.firestore || !this.isCloudReady) return;
 
+        const numId = Number(memberId);
+        this.isMutatingCloud = true;
+
         try {
-            const batch = this.firestore.batch();
+            const ops = [];
+            const seenPaths = new Set();
+            const addDeleteOp = (ref) => {
+                if (ref && !seenPaths.has(ref.path)) {
+                    seenPaths.add(ref.path);
+                    ops.push({ type: "delete", ref });
+                }
+            };
 
-            // 1. Xóa document member
-            const memberRef = this.firestore.collection("members").doc(`member_${memberId}`);
-            batch.delete(memberRef);
+            // 1. Thu thập tất cả document member cần xóa (theo docId chuẩn và quét theo trường id để tránh sót)
+            addDeleteOp(this.firestore.collection("members").doc(`member_${numId}`));
+            addDeleteOp(this.firestore.collection("members").doc(String(numId)));
+            try {
+                const membersSnap = await this.firestore.collection("members").get();
+                membersSnap.forEach(doc => {
+                    const data = doc.data();
+                    if (data && Number(data.id) === numId) {
+                        addDeleteOp(doc.ref);
+                    }
+                });
+            } catch (e) {
+                console.warn("Không thể quét collection members, xóa theo docId trực tiếp:", e);
+            }
 
-            // 2. Xóa các users liên quan
+            // 2. Thu thập tất cả document users liên quan
             userDocIds.forEach(uId => {
-                const userRef = this.firestore.collection("users").doc(String(uId));
-                batch.delete(userRef);
+                addDeleteOp(this.firestore.collection("users").doc(String(uId)));
+            });
+            try {
+                const usersSnap = await this.firestore.collection("users").where("memberId", "==", numId).get();
+                usersSnap.forEach(doc => addDeleteOp(doc.ref));
+            } catch (e) {
+                console.warn("Không thể truy vấn users theo memberId:", e);
+            }
+
+            // 3. Cập nhật lại mã (code 1..N) cho các thành viên còn lại trong cùng batch
+            reindexedMembers.forEach(m => {
+                const ref = this.firestore.collection("members").doc(`member_${m.id}`);
+                ops.push({ type: "set", ref, data: m });
             });
 
-            // 3. Xóa các registrations liên quan
+            // 4. Thu thập registrations liên quan
             regDocIds.forEach(rId => {
-                const regRef = this.firestore.collection("registrations").doc(String(rId));
-                batch.delete(regRef);
+                addDeleteOp(this.firestore.collection("registrations").doc(String(rId)));
             });
+            try {
+                const regsSnap = await this.firestore.collection("registrations").where("memberId", "==", numId).get();
+                regsSnap.forEach(doc => addDeleteOp(doc.ref));
+            } catch (e) {
+                console.warn("Không thể truy vấn registrations theo memberId:", e);
+            }
 
-            // 4. Xóa các histories liên quan
+            // 5. Thu thập histories liên quan
             historyDocIds.forEach(hId => {
-                const histRef = this.firestore.collection("histories").doc(String(hId));
-                batch.delete(histRef);
+                addDeleteOp(this.firestore.collection("histories").doc(String(hId)));
             });
+            try {
+                const histSnap = await this.firestore.collection("histories").where("memberId", "==", numId).get();
+                histSnap.forEach(doc => addDeleteOp(doc.ref));
+            } catch (e) {
+                console.warn("Không thể truy vấn histories theo memberId:", e);
+            }
 
-            await batch.commit();
-            console.log(`☁️ Đã xóa sạch toàn bộ dữ liệu của thành viên #${memberId} trên Firestore Cloud.`);
+            // Thực thi theo từng batch (giới hạn Firestore là 500 ops/batch)
+            const CHUNK_SIZE = 450;
+            for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+                const chunk = ops.slice(i, i + CHUNK_SIZE);
+                const batch = this.firestore.batch();
+                chunk.forEach(op => {
+                    if (op.type === "delete") {
+                        batch.delete(op.ref);
+                    } else {
+                        batch.set(op.ref, op.data, { merge: true });
+                    }
+                });
+                await batch.commit();
+            }
+
+            console.log(`☁️ Đã xóa vĩnh viễn thành viên #${numId} và đồng bộ danh sách còn lại lên Firestore.`);
         } catch (e) {
-            console.error(`Lỗi khi xóa dữ liệu thành viên #${memberId} trên Firestore:`, e);
+            console.error(`Lỗi khi xóa dữ liệu thành viên #${numId} trên Firestore:`, e);
+        } finally {
+            this.isMutatingCloud = false;
         }
+    },
+
+    // Giữ hàm deleteMemberFromCloud để tương thích ngược
+    async deleteMemberFromCloud(memberId, userDocIds = [], regDocIds = [], historyDocIds = []) {
+        return this.deleteMemberAndSyncToCloud(memberId, [], userDocIds, regDocIds, historyDocIds);
     },
 
     // Nút kích hoạt đồng bộ toàn bộ dữ liệu mẫu lên Cloud
