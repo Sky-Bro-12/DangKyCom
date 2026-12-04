@@ -12,6 +12,7 @@ const App = {
     notifiedMeals: new Set(),
     activePublicStatsDate: null,
     publicStatsFilterMeal: "all",
+    publicStatsFilterRole: "all",
     publicStatsFilterStatus: "eating",
     publicStatsSearchQuery: "",
     publicStatsAutoRefreshTimer: null,
@@ -271,9 +272,8 @@ const App = {
 
         navbarNav.innerHTML = navLinksHtml;
 
-        const roleBadge = currentUser.role === CONFIG.ROLES.ADMIN
-            ? '<span class="badge bg-danger ms-2">Admin</span>'
-            : '<span class="badge bg-info text-dark ms-2">Thành viên</span>';
+        const roleInfo = getRoleInfo(currentUser.role);
+        const roleBadge = `<span class="badge ${roleInfo.badgeClass} ms-2">${roleInfo.icon} ${roleInfo.label}</span>`;
 
         userNavInfo.innerHTML = `
             <div class="d-flex align-items-center text-white">
@@ -521,7 +521,7 @@ renderAdminMeals(dateStr) {
     const tbody = document.getElementById("adminMealTableBody");
 
     if (registrations.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" class="text-muted py-4">Chưa có đăng ký nào trong ngày ${this.activeAdminDate}.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="text-muted py-4">Chưa có đăng ký nào trong ngày ${this.activeAdminDate}.</td></tr>`;
         return;
     }
 
@@ -529,6 +529,7 @@ renderAdminMeals(dateStr) {
             <tr>
                 <td>${index + 1}</td>
                 <td class="text-start fw-bold">${r.memberName}</td>
+                <td><span class="badge ${r.roleInfo.badgeClass}">${r.roleInfo.icon} ${r.roleInfo.label}</span></td>
                 <td><span class="badge ${r.mealInfo.badgeClass}">${r.mealInfo.name}</span></td>
                 <td><span class="badge ${r.statusInfo.badgeClass}">${r.statusInfo.name}</span></td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || "Mặc định (Ăn đúng giờ)"}</td>
@@ -551,7 +552,7 @@ renderAdminOverride() {
 
     selectMember.innerHTML = `
             <option value="">-- Chọn thành viên --</option>
-            ${activeMembers.map(m => `<option value="${m.id}">${m.fullName}</option>`).join("")}
+            ${activeMembers.map(m => `<option value="${m.id}">[${m.role}] ${m.fullName}</option>`).join("")}
         `;
 
     const dateInput = document.getElementById("overrideDate");
@@ -620,23 +621,70 @@ renderAdminHistory(dateStr) {
 // ==========================================
 // 8. MÀN HÌNH THỐNG KÊ (ADMIN STATS)
 // ==========================================
+buildRoleStatsTableHtml(stats, totalRowLabel, totalRowClass = "table-light") {
+    const totalOnTime = stats.reduce((sum, s) => sum + s.onTimeCount, 0);
+    const totalAfterMeal = stats.reduce((sum, s) => sum + s.afterMealCount, 0);
+    const totalNoMeal = stats.reduce((sum, s) => sum + s.noMealCount, 0);
+    const totalDayEating = stats.reduce((sum, s) => sum + s.totalEatingCount, 0);
+    const totalRoleMembers = stats[0] ? stats[0].totalMembers : 0;
+
+    let html = stats.map(s => `
+        <tr>
+            <td class="text-start fw-bold fs-6">
+                ${s.mealInfo.id === 0 ? "🌅" : (s.mealInfo.id === 1 ? "☀️" : "🌇")} ${s.mealInfo.name}
+                <div class="small text-muted fw-normal">Hạn chốt: ${s.mealInfo.deadline}</div>
+            </td>
+            <td class="fw-bold">${s.mealInfo.mealTime}</td>
+            <td class="text-success fw-bold fs-6">${s.onTimeCount}</td>
+            <td class="text-warning fw-bold fs-6">${s.afterMealCount}</td>
+            <td class="text-secondary">${s.noMealCount}</td>
+            <td class="table-primary text-primary fw-bold fs-5">${s.totalEatingCount}</td>
+            <td class="fw-bold text-muted">${s.totalMembers}</td>
+        </tr>
+    `).join("");
+
+    html += `
+        <tr class="${totalRowClass} fw-bold border-top border-2 border-dark">
+            <td class="text-start text-success fs-6">${totalRowLabel}</td>
+            <td>-</td>
+            <td class="text-success fs-6">${totalOnTime}</td>
+            <td class="text-warning fs-6">${totalAfterMeal}</td>
+            <td class="text-secondary">${totalNoMeal}</td>
+            <td class="table-success text-success fw-bold fs-4">${totalDayEating}</td>
+            <td class="text-dark">${totalRoleMembers}</td>
+        </tr>
+    `;
+
+    return { html, totalDayEating, totalRoleMembers };
+},
+
 renderAdminStats(dateStr) {
     const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
     document.getElementById("adminStatsDate").value = targetDate;
 
-    const stats = AdminService.getStatistics(targetDate);
-    const tbody = document.getElementById("adminStatsTableBody");
+    const { priestStats, memberStats } = AdminService.getRoleStatisticsBundle(targetDate);
 
-    tbody.innerHTML = stats.map(item => `
-            <tr>
-                <td><strong class="fs-6">${item.mealInfo.name}</strong> (${item.mealInfo.mealTime})</td>
-                <td class="text-success fw-bold">${item.onTimeCount}</td>
-                <td class="text-warning fw-bold">${item.afterMealCount}</td>
-                <td class="text-secondary">${item.noMealCount}</td>
-                <td class="table-primary fw-bold fs-6 text-primary">${item.totalEatingCount}</td>
-                <td class="fw-bold">${item.totalMembers}</td>
-            </tr>
-        `).join("");
+    // 1. Bảng thống kê riêng cho vai trò CHA (Phía trên)
+    const priestTbody = document.getElementById("adminPriestStatsTableBody");
+    const priestBadge = document.getElementById("adminPriestTotalBadge");
+    if (priestTbody) {
+        const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA)");
+        priestTbody.innerHTML = resPriest.html;
+        if (priestBadge) {
+            priestBadge.textContent = `${resPriest.totalDayEating} suất ăn (${resPriest.totalRoleMembers} Cha)`;
+        }
+    }
+
+    // 2. Bảng thống kê riêng cho vai trò DỰ TU (Phía dưới)
+    const memberTbody = document.getElementById("adminStatsTableBody");
+    const memberBadge = document.getElementById("adminMemberTotalBadge");
+    if (memberTbody) {
+        const resMember = this.buildRoleStatsTableHtml(memberStats, "⭐️ TỔNG CỘNG (DỰ TU)");
+        memberTbody.innerHTML = resMember.html;
+        if (memberBadge) {
+            memberBadge.textContent = `${resMember.totalDayEating} suất ăn (${resMember.totalRoleMembers} Dự tu)`;
+        }
+    }
 },
 
 handleExportStatsCsv() {
@@ -669,16 +717,27 @@ renderPublicStats(dateStr) {
         }
     }
 
-    // Lấy dữ liệu thống kê từ AdminService
-    const stats = AdminService.getStatistics(targetDate);
-    const totalDayEating = stats.reduce((sum, s) => sum + s.totalEatingCount, 0);
+    // Lấy dữ liệu thống kê tách riêng theo vai trò (Không gộp tổng suất ăn Cha + Dự tu)
+    const { priestStats, memberStats } = AdminService.getRoleStatisticsBundle(targetDate);
 
-    const eatingBadge = document.getElementById("publicTotalEatingBadge");
-    if (eatingBadge) {
-        eatingBadge.textContent = `${totalDayEating} suất ăn`;
+    // 1. Render bảng Vai trò CHA (Xuất hiện phía trên bảng Dự tu)
+    const priestTbody = document.getElementById("publicPriestStatsTableBody");
+    const priestBadge = document.getElementById("publicPriestTotalEatingBadge");
+    if (priestTbody) {
+        const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA)");
+        priestTbody.innerHTML = resPriest.html;
+        if (priestBadge) {
+            priestBadge.textContent = `${resPriest.totalDayEating} suất ăn (${resPriest.totalRoleMembers} Cha)`;
+        }
     }
 
-    // 1. Render 4 thẻ chỉ số nhanh (Metric Cards)
+    // 2. Render 4 thẻ chỉ số nhanh dành riêng cho vai trò DỰ TU
+    const totalMemberDayEating = memberStats.reduce((sum, s) => sum + s.totalEatingCount, 0);
+    const eatingBadge = document.getElementById("publicTotalEatingBadge");
+    if (eatingBadge) {
+        eatingBadge.textContent = `${totalMemberDayEating} suất ăn (Dự tu)`;
+    }
+
     const metricContainer = document.getElementById("publicStatsMetricCards");
     if (metricContainer) {
         const mealIcons = ["🌅", "☀️", "🌇"];
@@ -692,15 +751,15 @@ renderPublicStats(dateStr) {
             <div class="col-6 col-lg-3">
                 <div class="card border-success border-2 shadow-sm h-100 bg-success bg-opacity-10">
                     <div class="card-body p-3 text-center">
-                        <div class="text-muted small fw-bold text-uppercase mb-1">🍲 Tổng Suất Cả Ngày</div>
-                        <h2 class="fw-bold text-success display-6 mb-1">${totalDayEating}</h2>
-                        <span class="badge bg-success">Tổng cả 3 bữa</span>
+                        <div class="text-muted small fw-bold text-uppercase mb-1">🍲 Tổng Suất Dự Tu</div>
+                        <h2 class="fw-bold text-success display-6 mb-1">${totalMemberDayEating}</h2>
+                        <span class="badge bg-success">Riêng Dự tu (3 bữa)</span>
                     </div>
                 </div>
             </div>
         `;
 
-        stats.forEach((s, idx) => {
+        memberStats.forEach((s, idx) => {
             const style = cardStyles[idx] || cardStyles[0];
             cardsHtml += `
                 <div class="col-6 col-lg-3">
@@ -723,46 +782,14 @@ renderPublicStats(dateStr) {
         metricContainer.innerHTML = cardsHtml;
     }
 
-    // 2. Render Bảng tổng hợp số lượng từng bữa
+    // 3. Render Bảng tổng hợp số lượng từng bữa dành riêng cho vai trò DỰ TU
     const tbody = document.getElementById("publicStatsTableBody");
     if (tbody) {
-        const totalOnTime = stats.reduce((sum, s) => sum + s.onTimeCount, 0);
-        const totalAfterMeal = stats.reduce((sum, s) => sum + s.afterMealCount, 0);
-        const totalNoMeal = stats.reduce((sum, s) => sum + s.noMealCount, 0);
-        const totalMembers = stats[0] ? stats[0].totalMembers : 0;
-
-        let tableHtml = stats.map(s => `
-            <tr>
-                <td class="text-start fw-bold fs-6">
-                    ${s.mealInfo.id === 0 ? "🌅" : (s.mealInfo.id === 1 ? "☀️" : "🌇")} ${s.mealInfo.name}
-                    <div class="small text-muted fw-normal">Hạn chốt: ${s.mealInfo.deadline}</div>
-                </td>
-                <td class="fw-bold">${s.mealInfo.mealTime}</td>
-                <td class="text-success fw-bold fs-6">${s.onTimeCount}</td>
-                <td class="text-warning fw-bold fs-6">${s.afterMealCount}</td>
-                <td class="text-secondary">${s.noMealCount}</td>
-                <td class="table-primary text-primary fw-bold fs-5">${s.totalEatingCount}</td>
-                <td class="fw-bold text-muted">${s.totalMembers}</td>
-            </tr>
-        `).join("");
-
-        // Dòng tổng cộng
-        tableHtml += `
-            <tr class="table-light fw-bold border-top border-2 border-dark">
-                <td class="text-start text-success fs-6">⭐️ TỔNG CỘNG HÔM NAY</td>
-                <td>-</td>
-                <td class="text-success fs-6">${totalOnTime}</td>
-                <td class="text-warning fs-6">${totalAfterMeal}</td>
-                <td class="text-secondary">${totalNoMeal}</td>
-                <td class="table-success text-success fw-bold fs-4">${totalDayEating}</td>
-                <td class="text-dark">${totalMembers}</td>
-            </tr>
-        `;
-
-        tbody.innerHTML = tableHtml;
+        const resMember = this.buildRoleStatsTableHtml(memberStats, "⭐️ TỔNG CỘNG (DỰ TU)");
+        tbody.innerHTML = resMember.html;
     }
 
-    // 3. Chuẩn bị danh sách thành viên chi tiết
+    // 4. Chuẩn bị danh sách thành viên chi tiết
     this.preparePublicMembersData(targetDate);
     this.renderPublicMembersTable();
 },
@@ -810,6 +837,8 @@ preparePublicMembersData(targetDate) {
             list.push({
                 memberId: member.id,
                 memberName: member.fullName,
+                role: normalizeMemberRole(member.role),
+                roleInfo: getRoleInfo(member.role),
                 department: member.department || "Cơ quan",
                 mealType: meal.id,
                 mealName: meal.name,
@@ -840,6 +869,9 @@ filterPublicMembersByMeal(mealType, btnEl) {
 },
 
 filterPublicMembersList() {
+    const roleEl = document.getElementById("publicRoleFilter");
+    if (roleEl) this.publicStatsFilterRole = roleEl.value;
+
     const statusEl = document.getElementById("publicStatusFilter");
     if (statusEl) this.publicStatsFilterStatus = statusEl.value;
 
@@ -860,6 +892,11 @@ renderPublicMembersTable() {
         items = items.filter(i => i.mealType === mealId);
     }
 
+    // Lọc theo vai trò
+    if (this.publicStatsFilterRole && this.publicStatsFilterRole !== "all") {
+        items = items.filter(i => i.role === this.publicStatsFilterRole);
+    }
+
     // Lọc theo trạng thái
     if (this.publicStatsFilterStatus === "eating") {
         items = items.filter(i => i.status === CONFIG.MEAL_STATUS.ON_TIME.id || i.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
@@ -874,9 +911,12 @@ renderPublicMembersTable() {
         items = items.filter(i => i.memberName.toLowerCase().includes(q) || (i.department && i.department.toLowerCase().includes(q)));
     }
 
-    // Sắp xếp theo bữa, sau đó tên
+    // Sắp xếp theo bữa, sau đó phân cấp vai trò (Cha -> Dự tu), rồi tên
     items.sort((a, b) => {
         if (a.mealType !== b.mealType) return a.mealType - b.mealType;
+        const roleOrderA = a.role === CONFIG.ROLES.PRIEST ? 0 : 1;
+        const roleOrderB = b.role === CONFIG.ROLES.PRIEST ? 0 : 1;
+        if (roleOrderA !== roleOrderB) return roleOrderA - roleOrderB;
         return a.memberName.localeCompare(b.memberName, "vi");
     });
 
@@ -889,7 +929,7 @@ renderPublicMembersTable() {
     if (items.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="6" class="text-center py-4 text-muted">
+                <td colspan="7" class="text-center py-4 text-muted">
                     Không có thành viên nào phù hợp với bộ lọc hiện tại.
                 </td>
             </tr>
@@ -915,6 +955,7 @@ renderPublicMembersTable() {
             <tr>
                 <td>${idx + 1}</td>
                 <td class="text-start fw-bold text-dark">${item.memberName}</td>
+                <td><span class="badge ${item.roleInfo.badgeClass}">${item.roleInfo.icon} ${item.roleInfo.label}</span></td>
                 <td><span class="badge bg-light text-dark border">${mealIcon} ${item.mealName}</span></td>
                 <td>${statusBadge}</td>
                 <td class="small text-muted">${formattedTime}</td>
@@ -1334,7 +1375,9 @@ sendTelegramReminder() {
 // ==========================================
 showBulkMembersModal() {
     const input = document.getElementById("bulkMembersInput");
+    const roleSelect = document.getElementById("bulkMembersRole");
     if (input) input.value = "";
+    if (roleSelect) roleSelect.value = "";
     const modalEl = document.getElementById("bulkMembersModal");
     if (modalEl) {
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
@@ -1344,7 +1387,8 @@ showBulkMembersModal() {
 
 handleBulkAddMembersSubmit() {
     const input = document.getElementById("bulkMembersInput").value;
-    const res = MemberService.addMembersBulk(input);
+    const role = document.getElementById("bulkMembersRole")?.value || "";
+    const res = MemberService.addMembersBulk(input, role);
     if (res.success) {
         this.showToast(res.message, "success");
         const modalEl = document.getElementById("bulkMembersModal");
@@ -1473,7 +1517,7 @@ renderAdminMembers() {
     if (!tbody) return;
 
     if (members.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4">Chưa có thành viên nào trong hệ thống.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Chưa có thành viên nào trong hệ thống.</td></tr>`;
         return;
     }
 
@@ -1486,7 +1530,10 @@ renderAdminMembers() {
                     <span class="fw-bold text-dark">${m.fullName}</span>
                 </td>
                 <td class="text-center">
-                    ${m.department ? `<span class="badge bg-info text-dark">${m.department}</span>` : `<span class="text-muted small">-</span>`}
+                    <span class="badge ${m.roleInfo.badgeClass}">${m.roleInfo.icon} ${m.roleInfo.label}</span>
+                </td>
+                <td class="text-center">
+                    ${m.department ? `<span class="badge bg-light text-dark border">${m.department}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
                 <td>
                     ${m.hasAccount
@@ -1506,7 +1553,7 @@ renderAdminMembers() {
                 <td>
                     <div class="d-flex justify-content-center gap-1">
                         <button class="btn btn-sm btn-outline-primary"
-                                onclick="App.showEditMemberModal(${m.id})" title="Chỉnh sửa thông tin thành viên (Họ tên, Phòng/Tổ, Tài khoản, Mật khẩu)">
+                                onclick="App.showEditMemberModal(${m.id})" title="Chỉnh sửa thông tin thành viên (Họ tên, Vai trò, Phòng/Tổ, Tài khoản, Mật khẩu)">
                             ✏️ Sửa
                         </button>
                         <button class="btn btn-sm ${m.isActive ? "btn-outline-warning text-dark" : "btn-outline-success"}"
@@ -1514,7 +1561,7 @@ renderAdminMembers() {
                             ${m.isActive ? "Khóa" : "Mở"}
                         </button>
                         <button class="btn btn-sm btn-outline-danger"
-                                onclick="App.confirmDeleteMember(${m.id})" title="Xóa vĩnh viễn cả phần cứng và phần mềm không thể phục hồi">
+                                onclick="App.confirmDeleteMember(${m.id})" title="Xóa vĩnh viễn thành viên và dữ liệu liên quan">
                             🗑️ Xóa
                         </button>
                     </div>
@@ -1525,11 +1572,13 @@ renderAdminMembers() {
 
 handleAddMember() {
     const nameInput = document.getElementById("newMemberFullName");
+    const roleSelect = document.getElementById("newMemberRole");
     const deptInput = document.getElementById("newMemberDepartment");
     const userInput = document.getElementById("newMemberUsername");
     const passInput = document.getElementById("newMemberPassword");
 
     const fullName = nameInput ? nameInput.value.trim() : "";
+    const role = roleSelect ? roleSelect.value.trim() : "";
     const department = deptInput ? deptInput.value.trim() : "";
     const userName = userInput ? userInput.value.trim() : "";
     const password = passInput ? passInput.value.trim() : "";
@@ -1540,8 +1589,15 @@ handleAddMember() {
         return;
     }
 
+    if (!role) {
+        this.showToast("Vui lòng chọn vai trò (Cha hoặc Dự tu) trước khi thêm!", "warning");
+        if (roleSelect) roleSelect.focus();
+        return;
+    }
+
     const result = MemberService.addMember({
         fullName,
+        role,
         department,
         userName,
         password
@@ -1550,6 +1606,7 @@ handleAddMember() {
     if (result.success) {
         this.showToast(result.message, "success");
         if (nameInput) nameInput.value = "";
+        if (roleSelect) roleSelect.value = "";
         if (deptInput) deptInput.value = "";
         if (userInput) userInput.value = "";
         if (passInput) passInput.value = "Member@12345";
@@ -1572,6 +1629,8 @@ showEditMemberModal(memberId) {
     document.getElementById("editMemberId").value = member.id;
     document.getElementById("editMemberCode").value = member.code ? `#${member.code}` : `#${member.id}`;
     document.getElementById("editMemberFullName").value = member.fullName || "";
+    const roleEl = document.getElementById("editMemberRole");
+    if (roleEl) roleEl.value = normalizeMemberRole(member.role);
     document.getElementById("editMemberDepartment").value = member.department || "";
     document.getElementById("editMemberUsername").value = member.userName || "";
     document.getElementById("editMemberPassword").value = member.password || "";
@@ -1587,6 +1646,7 @@ showEditMemberModal(memberId) {
 handleSaveEditMember() {
     const id = document.getElementById("editMemberId").value;
     const fullName = document.getElementById("editMemberFullName").value.trim();
+    const role = document.getElementById("editMemberRole")?.value || CONFIG.ROLES.MEMBER;
     const department = document.getElementById("editMemberDepartment").value.trim();
     const userName = document.getElementById("editMemberUsername").value.trim();
     const password = document.getElementById("editMemberPassword").value.trim();
@@ -1600,6 +1660,7 @@ handleSaveEditMember() {
     const res = MemberService.updateMember({
         id,
         fullName,
+        role,
         department,
         userName,
         password,
@@ -1716,7 +1777,7 @@ renderAdminAccounts() {
     } else {
         selectMember.innerHTML = `
                 <option value="">-- Chọn thành viên cần cấp tài khoản --</option>
-                ${availableMembers.map(m => `<option value="${m.id}">${m.fullName}</option>`).join("")}
+                ${availableMembers.map(m => `<option value="${m.id}">[${m.role}] ${m.fullName}</option>`).join("")}
             `;
     }
 
@@ -1725,21 +1786,25 @@ renderAdminAccounts() {
 
     // Render danh sách tài khoản hiện tại
     const users = DB.getUsers();
+    const members = DB.getMembers();
     const tbody = document.getElementById("accountsTableBody");
 
-    tbody.innerHTML = users.map((u, index) => `
+    tbody.innerHTML = users.map((u, index) => {
+        const linkedMember = u.memberId ? members.find(m => Number(m.id) === Number(u.memberId)) : null;
+        const effectiveRole = linkedMember ? normalizeMemberRole(linkedMember.role) : normalizeMemberRole(u.role);
+        const roleInfo = getRoleInfo(effectiveRole);
+        return `
             <tr>
                 <td>${index + 1}</td>
                 <td class="text-start fw-bold">${u.fullName || "-"}</td>
                 <td><code>${u.userName}</code></td>
                 <td>
-                    ${u.role === CONFIG.ROLES.ADMIN
-            ? '<span class="badge bg-danger">Admin</span>'
-            : '<span class="badge bg-primary">Member</span>'}
+                    <span class="badge ${roleInfo.badgeClass}">${roleInfo.icon} ${roleInfo.label}</span>
                 </td>
                 <td><code>${u.password}</code></td>
             </tr>
-        `).join("");
+        `;
+    }).join("");
 },
 
 handleCreateAccount() {

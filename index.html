@@ -194,16 +194,11 @@
                 </div>
             </div>
 
-            <!-- 4 Thẻ chỉ số tổng quan nhanh (Metric Cards) -->
-            <div class="row g-3 mb-4" id="publicStatsMetricCards">
-                <!-- Render động bởi app.js -->
-            </div>
-
-            <!-- Bảng tổng hợp số lượng từng bữa -->
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>📋 TỔNG HỢP SỐ LƯỢNG SUẤT ĂN THEO BỮA</span>
-                    <span class="badge bg-primary fs-6" id="publicTotalEatingBadge">0 suất ăn</span>
+            <!-- Bảng tổng hợp số lượng từng bữa - VAI TRÒ CHA (Hiển thị riêng phía trên) -->
+            <div class="card shadow-sm mb-4 border-primary">
+                <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span>⛪ THỐNG KÊ SUẤT ĂN - VAI TRÒ: CHA</span>
+                    <span class="badge bg-light text-primary fs-6" id="publicPriestTotalEatingBadge">0 suất ăn (Cha)</span>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -215,8 +210,41 @@
                                     <th class="text-success">Ăn đúng giờ</th>
                                     <th class="text-warning">Ăn sau</th>
                                     <th class="text-secondary">Không ăn</th>
-                                    <th class="table-primary text-primary fw-bold fs-6">TỔNG SUẤT NẤU</th>
-                                    <th>Tổng quân số</th>
+                                    <th class="table-primary text-primary fw-bold fs-6">TỔNG SUẤT NẤU (CHA)</th>
+                                    <th>Tổng số Cha</th>
+                                </tr>
+                            </thead>
+                            <tbody id="publicPriestStatsTableBody">
+                                <!-- Render động bởi app.js -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4 Thẻ chỉ số tổng quan nhanh (Dành riêng cho Dự tu) -->
+            <div class="row g-3 mb-4" id="publicStatsMetricCards">
+                <!-- Render động bởi app.js -->
+            </div>
+
+            <!-- Bảng tổng hợp số lượng từng bữa - VAI TRÒ DỰ TU -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+                    <span>👤 THỐNG KÊ SUẤT ĂN - VAI TRÒ: DỰ TU</span>
+                    <span class="badge bg-primary fs-6" id="publicTotalEatingBadge">0 suất ăn (Dự tu)</span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover text-center align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-start">Bữa ăn</th>
+                                    <th>Giờ ăn</th>
+                                    <th class="text-success">Ăn đúng giờ</th>
+                                    <th class="text-warning">Ăn sau</th>
+                                    <th class="text-secondary">Không ăn</th>
+                                    <th class="table-primary text-primary fw-bold fs-6">TỔNG SUẤT NẤU (DỰ TU)</th>
+                                    <th>Tổng số Dự tu</th>
                                 </tr>
                             </thead>
                             <tbody id="publicStatsTableBody">
@@ -246,8 +274,16 @@
                                 <button type="button" class="btn btn-outline-success btn-sm" onclick="App.filterPublicMembersByMeal(2, this)">🌇 Chiều</button>
                             </div>
                         </div>
+                        <!-- Lọc theo vai trò -->
+                        <div class="col-md-2">
+                            <select id="publicRoleFilter" class="form-select form-select-sm" onchange="App.filterPublicMembersList()">
+                                <option value="all">-- Tất cả vai trò --</option>
+                                <option value="Cha">⛪ Cha</option>
+                                <option value="Dự tu">👤 Dự tu</option>
+                            </select>
+                        </div>
                         <!-- Lọc theo trạng thái -->
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <select id="publicStatusFilter" class="form-select form-select-sm" onchange="App.filterPublicMembersList()">
                                 <option value="all">-- Tất cả trạng thái --</option>
                                 <option value="eating" selected>🍲 Chỉ người ăn (Đúng giờ + Ăn sau)</option>
@@ -257,7 +293,7 @@
                             </select>
                         </div>
                         <!-- Tìm kiếm tên -->
-                        <div class="col-md-4">
+                        <div class="col-md-3">
                             <input type="text" id="publicMemberSearch" class="form-control form-control-sm"
                                 placeholder="🔍 Tìm tên thành viên..." oninput="App.filterPublicMembersList()">
                         </div>
@@ -270,6 +306,7 @@
                                 <tr>
                                     <th style="width: 50px;">STT</th>
                                     <th class="text-start">Họ và tên</th>
+                                    <th>Vai trò</th>
                                     <th>Bữa ăn</th>
                                     <th>Trạng thái</th>
                                     <th>Thời điểm đăng ký</th>
@@ -416,6 +453,7 @@
                                 <tr>
                                     <th style="width: 60px;">STT</th>
                                     <th class="text-start">Thành viên</th>
+                                    <th>Vai trò</th>
                                     <th>Bữa ăn</th>
                                     <th>Trạng thái</th>
                                     <th>Thời điểm đăng ký</th>
@@ -577,18 +615,52 @@
                     </div>
                 </div>
 
+                <!-- Bảng thống kê riêng cho vai trò CHA (Xuất hiện phía trên bảng Dự tu) -->
+                <div class="card shadow-sm mb-4 border-primary">
+                    <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
+                        <span>⛪ THỐNG KÊ SUẤT ĂN - VAI TRÒ: CHA</span>
+                        <span class="badge bg-light text-primary fs-6" id="adminPriestTotalBadge">0 suất ăn (Cha)</span>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-bordered table-striped text-center align-middle mb-0">
+                                <thead class="table-primary">
+                                    <tr>
+                                        <th class="text-start">Bữa ăn</th>
+                                        <th>Giờ ăn</th>
+                                        <th class="text-success">Ăn đúng giờ</th>
+                                        <th class="text-warning">Ăn sau</th>
+                                        <th class="text-secondary">Không ăn</th>
+                                        <th class="table-primary text-primary fw-bold">Tổng dự kiến ăn (Cha)</th>
+                                        <th>Tổng số Cha</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="adminPriestStatsTableBody">
+                                    <!-- Render động bởi app.js -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bảng thống kê riêng cho vai trò DỰ TU -->
                 <div class="card shadow-sm">
+                    <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+                        <span>👤 THỐNG KÊ SUẤT ĂN - VAI TRÒ: DỰ TU</span>
+                        <span class="badge bg-primary fs-6" id="adminMemberTotalBadge">0 suất ăn (Dự tu)</span>
+                    </div>
                     <div class="card-body p-0">
                         <div class="table-responsive">
                             <table class="table table-bordered table-striped text-center align-middle mb-0">
                                 <thead class="table-dark">
                                     <tr>
-                                        <th>Bữa ăn</th>
+                                        <th class="text-start">Bữa ăn</th>
+                                        <th>Giờ ăn</th>
                                         <th class="text-success">Ăn đúng giờ</th>
                                         <th class="text-warning">Ăn sau</th>
                                         <th class="text-secondary">Không ăn</th>
-                                        <th class="table-primary text-primary">Tổng dự kiến ăn</th>
-                                        <th>Tổng thành viên</th>
+                                        <th class="table-primary text-primary">Tổng dự kiến ăn (Dự tu)</th>
+                                        <th>Tổng số Dự tu</th>
                                     </tr>
                                 </thead>
                                 <tbody id="adminStatsTableBody">
@@ -745,12 +817,20 @@
                                     <input type="text" id="newMemberFullName" class="form-control"
                                         placeholder="Ví dụ: Nguyễn Văn An" required>
                                 </div>
-                                <div class="col-md-3">
+                                <div class="col-md-2">
+                                    <label class="form-label fw-bold small text-secondary">Vai trò <span class="text-danger">*</span></label>
+                                    <select id="newMemberRole" class="form-select" required>
+                                        <option value="">-- Chọn vai trò --</option>
+                                        <option value="Cha">⛪ Cha</option>
+                                        <option value="Dự tu">👤 Dự tu</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
                                     <label class="form-label fw-bold small text-secondary">Phòng / Tổ</label>
                                     <input type="text" id="newMemberDepartment" class="form-control"
-                                        placeholder="Ví dụ: Phòng Kỹ thuật / Tổ 1">
+                                        placeholder="Ví dụ: Tổ 1">
                                 </div>
-                                <div class="col-md-3">
+                                <div class="col-md-2">
                                     <label class="form-label fw-bold small text-secondary">Tên tài khoản</label>
                                     <input type="text" id="newMemberUsername" class="form-control"
                                         placeholder="Ví dụ: nguyenvana">
@@ -767,7 +847,7 @@
                                 </div>
                                 <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2">
                                     <div class="text-muted small">
-                                        ℹ️ <em>Mã thành viên sẽ tự động được đánh số (1..N) theo thứ tự <strong>A-Z theo tên</strong> (từ cuối cùng của họ tên).</em>
+                                        ℹ️ <em>Hệ thống chỉ có duy nhất 1 tài khoản Admin. Thành viên mới được phân cấp theo vai trò <strong>Cha</strong> hoặc <strong>Dự tu</strong> và đánh mã 1..N theo A-Z.</em>
                                     </div>
                                     <button type="submit" class="btn btn-success fw-bold px-4 shadow-sm">
                                         + Thêm Thành Viên
@@ -787,7 +867,8 @@
                                     <tr>
                                         <th style="width: 70px;" title="Mã theo thứ tự 1..N theo A-Z của tên">Mã</th>
                                         <th class="text-start">Họ và tên</th>
-                                        <th style="width: 160px;">Phòng / Tổ</th>
+                                        <th style="width: 115px;">Vai trò</th>
+                                        <th style="width: 150px;">Phòng / Tổ</th>
                                         <th style="width: 140px;">Tài khoản</th>
                                         <th style="width: 140px;">Mật khẩu</th>
                                         <th style="width: 140px;">Trạng thái</th>
@@ -986,8 +1067,15 @@
                 </div>
                 <div class="modal-body p-4">
                     <div class="alert alert-info small mb-3">
-                        💡 <strong>Hướng dẫn:</strong> Dán danh sách họ và tên của tất cả nhân viên/thành viên vào ô bên
-                        dưới, <strong>mỗi dòng một tên</strong>.
+                        💡 <strong>Hướng dẫn:</strong> Chọn vai trò áp dụng cho danh sách bên dưới, sau đó dán họ và tên, <strong>mỗi dòng một tên</strong>.
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Vai trò cho danh sách này <span class="text-danger">*</span></label>
+                        <select id="bulkMembersRole" class="form-select" required>
+                            <option value="">-- Chọn vai trò --</option>
+                            <option value="Cha">⛪ Cha</option>
+                            <option value="Dự tu">👤 Dự tu</option>
+                        </select>
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold">Danh sách họ và tên:</label>
@@ -1154,7 +1242,14 @@
                                 <input type="text" id="editMemberFullName" class="form-control fw-bold" required
                                     placeholder="Nhập họ và tên">
                             </div>
-                            <div class="col-12">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold small text-secondary">Vai trò <span class="text-danger">*</span></label>
+                                <select id="editMemberRole" class="form-select fw-bold" required>
+                                    <option value="Cha">⛪ Cha</option>
+                                    <option value="Dự tu">👤 Dự tu</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
                                 <label class="form-label fw-bold small text-secondary">Phòng / Tổ</label>
                                 <input type="text" id="editMemberDepartment" class="form-control"
                                     placeholder="Ví dụ: Phòng Kỹ thuật / Tổ 1">

@@ -10,9 +10,17 @@ const MemberService = {
         return parts[parts.length - 1] || "";
     },
 
-    // Sắp xếp danh sách thành viên theo thứ tự A-Z theo tên (từ cuối cùng)
+    // Thứ tự ưu tiên phân cấp vai trò: Cha (0) -> Dự tu (1)
+    getRolePriority(role) {
+        return normalizeMemberRole(role) === CONFIG.ROLES.PRIEST ? 0 : 1;
+    },
+
+    // Sắp xếp danh sách thành viên theo phân cấp vai trò (Cha -> Dự tu), sau đó A-Z theo tên
     sortMembersByName(members) {
         return [...members].sort((a, b) => {
+            const roleDiff = this.getRolePriority(a.role) - this.getRolePriority(b.role);
+            if (roleDiff !== 0) return roleDiff;
+
             const nameA = this.getGivenName(a.fullName || "");
             const nameB = this.getGivenName(b.fullName || "");
             // So sánh theo chuẩn tiếng Việt cho tên chính
@@ -23,10 +31,11 @@ const MemberService = {
         });
     },
 
-    // Sắp xếp danh sách A-Z theo tên và tự động đánh số mã thành viên từ 1 đến hết (1..N)
+    // Sắp xếp danh sách theo vai trò & A-Z theo tên, đánh số mã thành viên 1..N
     sortAndReindexMembers(members) {
         const sorted = this.sortMembersByName(members);
         sorted.forEach((m, idx) => {
+            m.role = normalizeMemberRole(m.role);
             m.code = idx + 1;
         });
         return sorted;
@@ -61,15 +70,18 @@ const MemberService = {
             members = sorted;
         }
 
-        // Gắn kèm thông tin tài khoản (username, password)
+        // Gắn kèm thông tin vai trò và tài khoản (username, password)
         return members.map(m => {
+            const normalizedRole = normalizeMemberRole(m.role);
             const user = users.find(u => u.memberId === m.id);
             return {
                 ...m,
+                role: normalizedRole,
+                roleInfo: getRoleInfo(normalizedRole),
                 hasAccount: !!user,
                 userName: user ? user.userName : null,
                 password: user ? user.password : null,
-                userRole: user ? user.role : null,
+                userRole: user ? normalizeMemberRole(user.role) : null,
                 userId: user ? user.id : null
             };
         });
@@ -87,15 +99,33 @@ const MemberService = {
         return this.getAllMembers().filter(m => m.isActive);
     },
 
+    // Kiểm tra vai trò hợp lệ khi thêm/sửa thành viên (Chỉ cho phép "Cha" hoặc "Dự tu", không tạo thêm Admin)
+    validateAssignableRole(role) {
+        const raw = (role || "").trim();
+        if (!raw) {
+            return { valid: false, message: "Vui lòng chọn vai trò cho thành viên (Cha hoặc Dự tu)!" };
+        }
+        if (raw.toLowerCase() === "admin") {
+            return { valid: false, message: "Hệ thống chỉ có duy nhất 1 tài khoản Admin, không thể thêm vai trò Admin!" };
+        }
+        const normalized = normalizeMemberRole(raw);
+        if (normalized !== CONFIG.ROLES.PRIEST && normalized !== CONFIG.ROLES.MEMBER) {
+            return { valid: false, message: "Vai trò không hợp lệ! Vui lòng chọn Cha hoặc Dự tu." };
+        }
+        return { valid: true, role: normalized };
+    },
+
     // Thêm mới thành viên (hỗ trợ cả dạng object hoặc tham số rời)
-    addMember(param1, param2, param3, param4) {
+    addMember(param1, param2, param3, param4, param5) {
         let fullName = "";
+        let role = "";
         let department = "";
         let userName = "";
         let password = "";
 
         if (typeof param1 === "object" && param1 !== null) {
             fullName = param1.fullName || "";
+            role = param1.role || "";
             department = param1.department || "";
             userName = param1.userName || "";
             password = param1.password || "";
@@ -104,6 +134,7 @@ const MemberService = {
             department = param2 || "";
             userName = param3 || "";
             password = param4 || "";
+            role = param5 || "";
         }
 
         const name = (fullName || "").trim();
@@ -113,6 +144,15 @@ const MemberService = {
                 message: "Vui lòng nhập họ và tên thành viên!"
             };
         }
+
+        const roleCheck = this.validateAssignableRole(role);
+        if (!roleCheck.valid) {
+            return {
+                success: false,
+                message: roleCheck.message
+            };
+        }
+        const assignedRole = roleCheck.role;
 
         const cleanUserName = (userName || "").trim();
         const cleanPassword = (password || "").trim();
@@ -135,6 +175,7 @@ const MemberService = {
         const newMember = {
             id: newId,
             fullName: name,
+            role: assignedRole,
             department: (department || "").trim(),
             isActive: true
         };
@@ -147,7 +188,7 @@ const MemberService = {
                 id: `user_${Date.now()}_${newId}`,
                 userName: cleanUserName,
                 password: cleanPassword || "Member@12345",
-                role: CONFIG.ROLES.MEMBER,
+                role: assignedRole,
                 memberId: newId,
                 fullName: name
             };
@@ -155,19 +196,19 @@ const MemberService = {
             DB.saveUsers(users);
         }
 
-        // Tự động sắp xếp A-Z theo tên và đánh số mã thứ tự từ 1 đến hết
+        // Tự động sắp xếp theo vai trò & A-Z theo tên và đánh số mã thứ tự từ 1 đến hết
         const reindexed = this.sortAndReindexMembers(members);
         DB.saveMembers(reindexed);
 
         return {
             success: true,
             member: newMember,
-            message: `Đã thêm thành viên "${name}" thành công!`
+            message: `Đã thêm ${assignedRole} "${name}" thành công!`
         };
     },
 
-    // Cập nhật thông tin thành viên (Họ và tên, Phòng/Tổ, Username, Password, Trạng thái)
-    updateMember({ id, fullName, department, userName, password, isActive }) {
+    // Cập nhật thông tin thành viên (Họ và tên, Vai trò, Phòng/Tổ, Username, Password, Trạng thái)
+    updateMember({ id, fullName, role, department, userName, password, isActive }) {
         const memberId = Number(id);
         const members = DB.getMembers();
         const member = members.find(m => m.id === memberId);
@@ -187,8 +228,18 @@ const MemberService = {
             };
         }
 
+        const roleCheck = this.validateAssignableRole(role !== undefined ? role : normalizeMemberRole(member.role));
+        if (!roleCheck.valid) {
+            return {
+                success: false,
+                message: roleCheck.message
+            };
+        }
+        const assignedRole = roleCheck.role;
+
         // Cập nhật thông tin member
         member.fullName = name;
+        member.role = assignedRole;
         member.department = (department || "").trim();
         if (typeof isActive === "boolean") {
             member.isActive = isActive;
@@ -216,6 +267,7 @@ const MemberService = {
             if (user) {
                 user.userName = cleanUserName;
                 user.fullName = name;
+                user.role = assignedRole;
                 if (cleanPassword) {
                     user.password = cleanPassword;
                 }
@@ -224,7 +276,7 @@ const MemberService = {
                     id: `user_${Date.now()}_${memberId}`,
                     userName: cleanUserName,
                     password: cleanPassword || "Member@12345",
-                    role: CONFIG.ROLES.MEMBER,
+                    role: assignedRole,
                     memberId: memberId,
                     fullName: name
                 };
@@ -233,14 +285,16 @@ const MemberService = {
             DB.saveUsers(users);
         } else if (cleanPassword && user) {
             user.fullName = name;
+            user.role = assignedRole;
             user.password = cleanPassword;
             DB.saveUsers(users);
         } else if (user) {
             user.fullName = name;
+            user.role = assignedRole;
             DB.saveUsers(users);
         }
 
-        // Tự động sắp xếp lại theo A-Z của tên và cập nhật mã thứ tự 1..N
+        // Tự động sắp xếp lại theo vai trò & A-Z của tên và cập nhật mã thứ tự 1..N
         const reindexed = this.sortAndReindexMembers(members);
         DB.saveMembers(reindexed);
 
@@ -248,6 +302,7 @@ const MemberService = {
         const currentUser = AuthService.getCurrentUser();
         if (currentUser && currentUser.memberId === memberId) {
             currentUser.fullName = name;
+            currentUser.role = assignedRole;
             if (user) {
                 currentUser.userName = user.userName;
             }
@@ -257,12 +312,18 @@ const MemberService = {
         return {
             success: true,
             member,
-            message: `Đã cập nhật thông tin thành viên "${name}" thành công!`
+            message: `Đã cập nhật thông tin "${name}" (${assignedRole}) thành công!`
         };
     },
 
-    // Thêm nhiều thành viên cùng lúc từ danh sách văn bản (mỗi dòng một tên hoặc "Tên - Phòng/Tổ")
-    addMembersBulk(textList) {
+    // Thêm nhiều thành viên cùng lúc từ danh sách văn bản (bắt buộc chọn vai trò)
+    addMembersBulk(textList, role) {
+        const roleCheck = this.validateAssignableRole(role);
+        if (!roleCheck.valid) {
+            return { success: false, message: roleCheck.message };
+        }
+        const assignedRole = roleCheck.role;
+
         if (!textList || !textList.trim()) {
             return { success: false, message: "Vui lòng nhập danh sách họ tên thành viên!" };
         }
@@ -292,20 +353,21 @@ const MemberService = {
             members.push({
                 id: currentMaxId,
                 fullName: name,
+                role: assignedRole,
                 department: dept,
                 isActive: true
             });
             addedCount++;
         });
 
-        // Sắp xếp lại A-Z theo tên và đánh số mã 1..N
+        // Sắp xếp lại theo vai trò & A-Z theo tên và đánh số mã 1..N
         const reindexed = this.sortAndReindexMembers(members);
         DB.saveMembers(reindexed);
 
         return {
             success: true,
             addedCount,
-            message: `Đã thêm thành công ${addedCount} thành viên vào hệ thống!`
+            message: `Đã thêm thành công ${addedCount} thành viên (Vai trò: ${assignedRole}) vào hệ thống!`
         };
     },
 
@@ -460,7 +522,7 @@ const MemberService = {
             id: `user_${Date.now()}`,
             userName: cleanUserName,
             password: password,
-            role: CONFIG.ROLES.MEMBER,
+            role: normalizeMemberRole(member.role),
             memberId: Number(memberId),
             fullName: member.fullName
         };
@@ -513,7 +575,7 @@ const MemberService = {
                 id: `user_${Date.now()}_${member.id}`,
                 userName: username,
                 password: defaultPassword,
-                role: CONFIG.ROLES.MEMBER,
+                role: normalizeMemberRole(member.role),
                 memberId: member.id,
                 fullName: member.fullName
             };

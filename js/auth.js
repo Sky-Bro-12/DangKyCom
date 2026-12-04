@@ -27,7 +27,8 @@ const AuthService = {
             };
         }
 
-        // Nếu là thành viên, kiểm tra thành viên còn hoạt động không
+        // Nếu là thành viên, kiểm tra thành viên còn hoạt động không và đồng bộ vai trò
+        let resolvedRole = normalizeMemberRole(user.role);
         if (user.memberId) {
             const member = DB.getMembers().find(m => m.id === user.memberId);
             if (!member || !member.isActive) {
@@ -36,13 +37,16 @@ const AuthService = {
                     message: "Tài khoản thuộc thành viên đã ngừng hoạt động!"
                 };
             }
+            if (member.role) {
+                resolvedRole = normalizeMemberRole(member.role);
+            }
         }
 
         // Lưu phiên đăng nhập
         const sessionUser = {
             id: user.id,
             userName: user.userName,
-            role: user.role,
+            role: resolvedRole,
             memberId: user.memberId,
             fullName: user.fullName
         };
@@ -82,13 +86,15 @@ const AuthService = {
     // Kiểm tra có phải Admin không
     isAdmin() {
         const user = this.getCurrentUser();
-        return user !== null && user.role === CONFIG.ROLES.ADMIN;
+        return user !== null && normalizeMemberRole(user.role) === CONFIG.ROLES.ADMIN;
     },
 
-    // Kiểm tra có phải Member không
+    // Kiểm tra có phải thành viên (Cha hoặc Dự tu) không
     isMember() {
         const user = this.getCurrentUser();
-        return user !== null && user.role === CONFIG.ROLES.MEMBER;
+        if (!user) return false;
+        const role = normalizeMemberRole(user.role);
+        return role === CONFIG.ROLES.MEMBER || role === CONFIG.ROLES.PRIEST;
     },
 
     // Kiểm tra độ mạnh mật khẩu (Tương đương cấu hình Identity trong C#)

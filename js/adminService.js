@@ -31,6 +31,8 @@ const AdminService = {
                     registeredAt: reg ? reg.registeredAt : null,
                     lateReason: reg ? reg.lateReason : null,
                     memberName: member.fullName,
+                    memberRole: normalizeMemberRole(member.role),
+                    roleInfo: getRoleInfo(member.role),
                     memberIsActive: member.isActive,
                     mealInfo: meal,
                     statusInfo: getMealStatusInfo(status),
@@ -39,10 +41,15 @@ const AdminService = {
             });
         });
 
-        // Sắp xếp theo bữa ăn, sau đó theo tên thành viên
+        // Sắp xếp theo bữa ăn, sau đó vai trò (Cha trước Dự tu), rồi theo tên thành viên
         results.sort((a, b) => {
             if (a.mealType !== b.mealType) {
                 return a.mealType - b.mealType;
+            }
+            const roleOrderA = a.memberRole === CONFIG.ROLES.PRIEST ? 0 : 1;
+            const roleOrderB = b.memberRole === CONFIG.ROLES.PRIEST ? 0 : 1;
+            if (roleOrderA !== roleOrderB) {
+                return roleOrderA - roleOrderB;
             }
             return a.memberName.localeCompare(b.memberName, "vi");
         });
@@ -204,9 +211,13 @@ const AdminService = {
         return results;
     },
 
-    // Thống kê số lượng suất ăn (Mặc định tất cả mọi người là Ăn đúng giờ, bỏ Chưa đăng ký)
-    getStatistics(dateStr) {
-        const activeMembers = DB.getMembers().filter(m => m.isActive);
+    // Thống kê số lượng suất ăn theo ngày (có thể lọc riêng theo vai trò "Cha" hoặc "Dự tu")
+    getStatistics(dateStr, roleFilter = null) {
+        let activeMembers = DB.getMembers().filter(m => m.isActive);
+        if (roleFilter) {
+            const targetRole = normalizeMemberRole(roleFilter);
+            activeMembers = activeMembers.filter(m => normalizeMemberRole(m.role) === targetRole);
+        }
         const totalMembers = activeMembers.length;
         const registrations = DB.getRegistrations().filter(r => r.mealDate === dateStr);
 
@@ -240,6 +251,7 @@ const AdminService = {
                 mealDate: dateStr,
                 mealType: meal.id,
                 mealInfo: meal,
+                role: roleFilter ? normalizeMemberRole(roleFilter) : null,
                 totalMembers,
                 onTimeCount,
                 afterMealCount,
@@ -248,6 +260,14 @@ const AdminService = {
                 totalEatingCount
             };
         });
+    },
+
+    // Lấy thống kê tách riêng hoàn toàn giữa vai trò "Cha" và "Dự tu" (không gộp tổng suất)
+    getRoleStatisticsBundle(dateStr) {
+        return {
+            priestStats: this.getStatistics(dateStr, CONFIG.ROLES.PRIEST),
+            memberStats: this.getStatistics(dateStr, CONFIG.ROLES.MEMBER)
+        };
     },
 
     // ==========================================
@@ -280,35 +300,43 @@ const AdminService = {
         return this.getSpecialMealMembers(dateStr, mealTypeId);
     },
 
-    // Tạo mẫu tin nhắn báo cơm đẹp mắt để copy gửi Zalo
+    // Tạo mẫu tin nhắn báo cơm đẹp mắt để copy gửi Zalo (tách riêng Cha và Dự tu)
     generateReminderMessage(dateStr, mealTypeId) {
         const mealInfo = getMealTypeInfo(Number(mealTypeId));
         const activeMembers = DB.getMembers().filter(m => m.isActive);
         const dateFormatted = TimeSimulator.formatDateTimeDisplay(new Date(dateStr + "T00:00:00")).split(" ")[0];
-
         const registrations = DB.getRegistrations().filter(r => r.mealDate === dateStr && r.mealType === Number(mealTypeId));
-        const afterMealList = activeMembers.filter(m => registrations.some(r => r.memberId === m.id && r.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id));
-        const noMealList = activeMembers.filter(m => registrations.some(r => r.memberId === m.id && r.status === CONFIG.MEAL_STATUS.NO_MEAL.id));
-        const onTimeCount = Math.max(0, activeMembers.length - afterMealList.length - noMealList.length);
-        const totalEating = onTimeCount + afterMealList.length;
+
+        const buildRoleSection = (roleLabel, icon, list) => {
+            const afterList = list.filter(m => registrations.some(r => r.memberId === m.id && r.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id));
+            const noList = list.filter(m => registrations.some(r => r.memberId === m.id && r.status === CONFIG.MEAL_STATUS.NO_MEAL.id));
+            const onTime = Math.max(0, list.length - afterList.length - noList.length);
+            const eating = onTime + afterList.length;
+
+            let sec = `${icon} VAI TRÒ ${roleLabel.toUpperCase()}: ${eating}/${list.length} suất\n`;
+            sec += `   • Ăn đúng giờ: ${onTime} (Mặc định)\n`;
+            if (afterList.length > 0) {
+                sec += `   • ⏳ Ăn sau (${afterList.length}): ${afterList.map(m => m.fullName).join(", ")}\n`;
+            }
+            if (noList.length > 0) {
+                sec += `   • ❌ Báo nghỉ (${noList.length}): ${noList.map(m => m.fullName).join(", ")}\n`;
+            }
+            return sec;
+        };
+
+        const priestList = activeMembers.filter(m => normalizeMemberRole(m.role) === CONFIG.ROLES.PRIEST);
+        const memberList = activeMembers.filter(m => normalizeMemberRole(m.role) === CONFIG.ROLES.MEMBER);
 
         let msg = `🍚 [THÔNG BÁO BÁO CƠM] 🍚\n`;
         msg += `📅 Ngày: ${dateFormatted}\n`;
         msg += `🍽️ Bữa ăn: ${mealInfo.name.toUpperCase()} (Giờ ăn: ${mealInfo.mealTime})\n`;
         msg += `⏰ Hạn chốt đổi trạng thái: ${mealInfo.deadline}\n`;
         msg += `------------------------------------\n`;
-        msg += `📌 QUÂN SỐ NẤU: ${totalEating}/${activeMembers.length} người\n`;
-        msg += `   • Ăn đúng giờ: ${onTimeCount} người (Mặc định)\n`;
-
-        if (afterMealList.length > 0) {
-            msg += `   • ⏳ Ăn sau (${afterMealList.length} người): ${afterMealList.map(m => m.fullName).join(", ")}\n`;
+        if (priestList.length > 0) {
+            msg += buildRoleSection("Cha", "⛪", priestList);
+            msg += `------------------------------------\n`;
         }
-        if (noMealList.length > 0) {
-            msg += `   • ❌ Báo nghỉ (${noMealList.length} người): ${noMealList.map(m => m.fullName).join(", ")}\n`;
-        }
-        if (afterMealList.length === 0 && noMealList.length === 0) {
-            msg += `   ✨ Tất cả ${activeMembers.length} anh em đều ăn đúng giờ!\n`;
-        }
+        msg += buildRoleSection("Dự tu", "👤", memberList);
 
         msg += `\n👉 Anh em nào bận cần Ăn sau hoặc Không ăn, vui lòng cập nhật trên web trước ${mealInfo.deadline}:\n`;
         msg += window.location.href.split("#")[0];
@@ -316,14 +344,21 @@ const AdminService = {
         return msg;
     },
 
-    // Xuất báo cáo thống kê suất ăn dạng CSV (Excel mở trực tiếp không lỗi font UTF-8 BOM)
+    // Xuất báo cáo thống kê suất ăn dạng CSV (tách riêng bảng Cha phía trên bảng Dự tu)
     exportStatisticsCsv(dateStr) {
-        const stats = this.getStatistics(dateStr);
+        const { priestStats, memberStats } = this.getRoleStatisticsBundle(dateStr);
         const BOM = "\uFEFF";
         let csv = BOM + `BÁO CÁO THỐNG KÊ SUẤT ĂN NGÀY ${dateStr}\n\n`;
-        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Tổng suất ăn,Tổng quân số\n";
 
-        stats.forEach(s => {
+        csv += `BẢNG 1: VAI TRÒ CHA\n`;
+        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Tổng suất ăn,Tổng số Cha\n";
+        priestStats.forEach(s => {
+            csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.afterMealCount},${s.noMealCount},${s.totalEatingCount},${s.totalMembers}\n`;
+        });
+
+        csv += `\nBẢNG 2: VAI TRÒ DỰ TU\n`;
+        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Tổng suất ăn,Tổng số Dự tu\n";
+        memberStats.forEach(s => {
             csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.afterMealCount},${s.noMealCount},${s.totalEatingCount},${s.totalMembers}\n`;
         });
 

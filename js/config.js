@@ -6,10 +6,11 @@ const CONFIG = {
     APP_NAME: "Hệ Thống Đăng Ký Cơm",
     VERSION: "2.0-Frontend",
 
-    // Vai trò người dùng
+    // Vai trò người dùng (Phân cấp: Admin duy nhất, Cha, Dự tu)
     ROLES: {
         ADMIN: "Admin",
-        MEMBER: "Member"
+        PRIEST: "Cha",
+        MEMBER: "Dự tu"
     },
 
     // Các bữa ăn trong ngày
@@ -104,6 +105,27 @@ function getMealTypeInfo(type) {
     return CONFIG.MEAL_TYPES[type?.toUpperCase()] ||
         Object.values(CONFIG.MEAL_TYPES).find(m => m.key === type) ||
         CONFIG.MEAL_TYPES.BREAKFAST;
+}
+
+// Helper chuẩn hóa vai trò (Chuyển dữ liệu cũ "Member" hoặc trống sang "Dự tu")
+function normalizeMemberRole(role) {
+    if (!role) return CONFIG.ROLES.MEMBER;
+    const clean = String(role).trim().toLowerCase();
+    if (clean === "admin") return CONFIG.ROLES.ADMIN;
+    if (clean === "cha" || clean === "priest") return CONFIG.ROLES.PRIEST;
+    return CONFIG.ROLES.MEMBER;
+}
+
+// Helper lấy thông tin hiển thị cho vai trò
+function getRoleInfo(role) {
+    const normalized = normalizeMemberRole(role);
+    if (normalized === CONFIG.ROLES.ADMIN) {
+        return { value: CONFIG.ROLES.ADMIN, label: "Admin", icon: "🛡️", badgeClass: "bg-danger text-white" };
+    }
+    if (normalized === CONFIG.ROLES.PRIEST) {
+        return { value: CONFIG.ROLES.PRIEST, label: "Cha", icon: "⛪", badgeClass: "bg-primary text-white" };
+    }
+    return { value: CONFIG.ROLES.MEMBER, label: "Dự tu", icon: "👤", badgeClass: "bg-info text-dark" };
 }
 
 // Helper lấy thông tin MealStatus theo id hoặc key (Mặc định: Ăn đúng giờ)
