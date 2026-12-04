@@ -381,14 +381,16 @@ const App = {
         meals.forEach(meal => {
             const check = MealService.checkMealDeadline(this.activeMealDate, meal.id);
             const currentReg = existingRegs.find(r => r.mealType === meal.id);
-            const currentStatus = currentReg ? currentReg.status : null;
+            const effectiveStatus = (currentReg && currentReg.status !== null && currentReg.status !== undefined && currentReg.status !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+                ? currentReg.status
+                : CONFIG.MEAL_STATUS.ON_TIME.id;
 
             const isExpired = check.isExpired;
             const statusBadge = isExpired
                 ? `<span class="badge bg-danger">Đã khóa (${meal.deadline})</span>`
                 : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}">⏳</span>`;
 
-const cardHtml = `
+            const cardHtml = `
                 <div class="col-md-4 mb-3">
                     <div class="card h-100 ${meal.cardBorder}">
                         <div class="card-header ${meal.badgeClass} text-white d-flex justify-content-between align-items-center">
@@ -397,16 +399,16 @@ const cardHtml = `
                         </div>
                         <div class="card-body">
                             <p class="text-muted small mb-3">
-                                ⏱️ Khóa đăng ký lúc: <strong>${meal.deadline}</strong>
+                                ⏱️ Khóa đổi trạng thái lúc: <strong>${meal.deadline}</strong>
                             </p>
 
                             <div class="form-check p-0">
                                 <label class="meal-radio-label ${isExpired ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.ON_TIME.id}"
-                                           ${currentStatus === CONFIG.MEAL_STATUS.ON_TIME.id ? "checked" : ""}
+                                           ${effectiveStatus === CONFIG.MEAL_STATUS.ON_TIME.id ? "checked" : ""}
                                            ${isExpired ? "disabled" : ""}>
-                                    <span>🍚 Ăn đúng giờ</span>
+                                    <span>🍚 Ăn đúng giờ (Mặc định)</span>
                                 </label>
                             </div>
 
@@ -414,7 +416,7 @@ const cardHtml = `
                                 <label class="meal-radio-label ${isExpired ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.AFTER_MEAL.id}"
-                                           ${currentStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? "checked" : ""}
+                                           ${effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? "checked" : ""}
                                            ${isExpired ? "disabled" : ""}>
                                     <span>🍲 Ăn sau</span>
                                 </label>
@@ -424,22 +426,16 @@ const cardHtml = `
                                 <label class="meal-radio-label ${isExpired ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.NO_MEAL.id}"
-                                           ${currentStatus === CONFIG.MEAL_STATUS.NO_MEAL.id ? "checked" : ""}
+                                           ${effectiveStatus === CONFIG.MEAL_STATUS.NO_MEAL.id ? "checked" : ""}
                                            ${isExpired ? "disabled" : ""}>
                                     <span>❌ Không ăn</span>
                                 </label>
                             </div>
-
-                            ${currentStatus === CONFIG.MEAL_STATUS.NOT_REGISTERED.id ? `
-                                <div class="alert alert-danger py-1 px-2 small mt-2 mb-0">
-                                    ⚠️ Trạng thái: Chưa đăng ký (Quá hạn)
-                                </div>
-                            ` : ""}
                         </div>
                     </div>
                 </div>
             `;
-container.insertAdjacentHTML("beforeend", cardHtml);
+            container.insertAdjacentHTML("beforeend", cardHtml);
         });
 
 // Cập nhật ngay các mốc đếm ngược
@@ -457,12 +453,18 @@ saveMealRegistration() {
 
     const dateStr = document.getElementById("mealRegisterDate").value;
 
+    const enabledRadios = document.querySelectorAll('#mealCardsContainer input[type="radio"]:not(:disabled)');
+    if (enabledRadios.length === 0) {
+        this.showToast("Tất cả các bữa ăn trong ngày hôm nay đã quá hạn thay đổi!", "warning");
+        return;
+    }
+
     const selections = [
         CONFIG.MEAL_TYPES.BREAKFAST,
         CONFIG.MEAL_TYPES.LUNCH,
         CONFIG.MEAL_TYPES.DINNER
     ].map(meal => {
-        const checkedRadio = document.querySelector(`input[name="meal_${meal.id}"]:checked`);
+        const checkedRadio = document.querySelector(`input[name="meal_${meal.id}"]:checked:not(:disabled)`);
         return {
             mealType: meal.id,
             status: checkedRadio ? Number(checkedRadio.value) : null
@@ -529,7 +531,7 @@ renderAdminMeals(dateStr) {
                 <td class="text-start fw-bold">${r.memberName}</td>
                 <td><span class="badge ${r.mealInfo.badgeClass}">${r.mealInfo.name}</span></td>
                 <td><span class="badge ${r.statusInfo.badgeClass}">${r.statusInfo.name}</span></td>
-                <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || "Hệ thống tự chốt"}</td>
+                <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || "Mặc định (Ăn đúng giờ)"}</td>
                 <td class="small text-start">${r.lateReason || "-"}</td>
             </tr>
         `).join("");
@@ -606,7 +608,7 @@ renderAdminHistory(dateStr) {
                 <td>${index + 1}</td>
                 <td class="text-start fw-bold">${h.memberName}</td>
                 <td><span class="badge ${h.mealInfo.badgeClass}">${h.mealInfo.name}</span></td>
-                <td>${h.oldStatusInfo ? `<span class="badge ${h.oldStatusInfo.badgeClass}">${h.oldStatusInfo.name}</span>` : '<span class="text-muted">Chưa đăng ký</span>'}</td>
+                <td>${h.oldStatusInfo && h.oldStatus !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id ? `<span class="badge ${h.oldStatusInfo.badgeClass}">${h.oldStatusInfo.name}</span>` : '<span class="badge bg-success text-white">Ăn đúng giờ (Mặc định)</span>'}</td>
                 <td>➡️ <span class="badge ${h.newStatusInfo.badgeClass}">${h.newStatusInfo.name}</span></td>
                 <td class="fw-bold">${h.actorName}</td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(h.actionAt)}</td>
@@ -631,7 +633,6 @@ renderAdminStats(dateStr) {
                 <td class="text-success fw-bold">${item.onTimeCount}</td>
                 <td class="text-warning fw-bold">${item.afterMealCount}</td>
                 <td class="text-secondary">${item.noMealCount}</td>
-                <td class="text-danger fw-bold">${item.notRegisteredCount}</td>
                 <td class="table-primary fw-bold fs-6 text-primary">${item.totalEatingCount}</td>
                 <td class="fw-bold">${item.totalMembers}</td>
             </tr>
@@ -728,7 +729,6 @@ renderPublicStats(dateStr) {
         const totalOnTime = stats.reduce((sum, s) => sum + s.onTimeCount, 0);
         const totalAfterMeal = stats.reduce((sum, s) => sum + s.afterMealCount, 0);
         const totalNoMeal = stats.reduce((sum, s) => sum + s.noMealCount, 0);
-        const totalNotRegistered = stats.reduce((sum, s) => sum + s.notRegisteredCount, 0);
         const totalMembers = stats[0] ? stats[0].totalMembers : 0;
 
         let tableHtml = stats.map(s => `
@@ -741,7 +741,6 @@ renderPublicStats(dateStr) {
                 <td class="text-success fw-bold fs-6">${s.onTimeCount}</td>
                 <td class="text-warning fw-bold fs-6">${s.afterMealCount}</td>
                 <td class="text-secondary">${s.noMealCount}</td>
-                <td class="text-danger fw-bold">${s.notRegisteredCount}</td>
                 <td class="table-primary text-primary fw-bold fs-5">${s.totalEatingCount}</td>
                 <td class="fw-bold text-muted">${s.totalMembers}</td>
             </tr>
@@ -755,7 +754,6 @@ renderPublicStats(dateStr) {
                 <td class="text-success fs-6">${totalOnTime}</td>
                 <td class="text-warning fs-6">${totalAfterMeal}</td>
                 <td class="text-secondary">${totalNoMeal}</td>
-                <td class="text-danger">${totalNotRegistered}</td>
                 <td class="table-success text-success fw-bold fs-4">${totalDayEating}</td>
                 <td class="text-dark">${totalMembers}</td>
             </tr>
@@ -806,33 +804,21 @@ preparePublicMembersData(targetDate) {
     mealTypes.forEach(meal => {
         activeMembers.forEach(member => {
             const reg = registrations.find(r => r.mealType === meal.id && r.memberId === member.id);
-            if (reg) {
-                list.push({
-                    memberId: member.id,
-                    memberName: member.fullName,
-                    department: member.department || "Cơ quan",
-                    mealType: meal.id,
-                    mealName: meal.name,
-                    mealTime: meal.mealTime,
-                    status: reg.status,
-                    statusInfo: getMealStatusInfo(reg.status),
-                    registeredAt: reg.registeredAt,
-                    lateReason: reg.lateReason || ""
-                });
-            } else {
-                list.push({
-                    memberId: member.id,
-                    memberName: member.fullName,
-                    department: member.department || "Cơ quan",
-                    mealType: meal.id,
-                    mealName: meal.name,
-                    mealTime: meal.mealTime,
-                    status: "unregistered",
-                    statusInfo: { id: -1, name: "Chưa đăng ký", badgeClass: "bg-danger" },
-                    registeredAt: null,
-                    lateReason: ""
-                });
-            }
+            const hasValidReg = reg && reg.status !== null && reg.status !== undefined && reg.status !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id;
+            const effectiveStatus = hasValidReg ? reg.status : CONFIG.MEAL_STATUS.ON_TIME.id;
+
+            list.push({
+                memberId: member.id,
+                memberName: member.fullName,
+                department: member.department || "Cơ quan",
+                mealType: meal.id,
+                mealName: meal.name,
+                mealTime: meal.mealTime,
+                status: effectiveStatus,
+                statusInfo: getMealStatusInfo(effectiveStatus),
+                registeredAt: hasValidReg ? reg.registeredAt : null,
+                lateReason: hasValidReg ? (reg.lateReason || "") : ""
+            });
         });
     });
 
@@ -877,8 +863,6 @@ renderPublicMembersTable() {
     // Lọc theo trạng thái
     if (this.publicStatsFilterStatus === "eating") {
         items = items.filter(i => i.status === CONFIG.MEAL_STATUS.ON_TIME.id || i.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
-    } else if (this.publicStatsFilterStatus === "unregistered") {
-        items = items.filter(i => i.status === "unregistered" || i.status === CONFIG.MEAL_STATUS.NOT_REGISTERED.id);
     } else if (this.publicStatsFilterStatus !== "all") {
         const statusId = parseInt(this.publicStatsFilterStatus, 10);
         items = items.filter(i => i.status === statusId);
@@ -915,18 +899,16 @@ renderPublicMembersTable() {
 
     tbody.innerHTML = items.map((item, idx) => {
         let statusBadge = "";
-        if (item.status === CONFIG.MEAL_STATUS.ON_TIME.id) {
-            statusBadge = '<span class="badge bg-success">✅ Ăn đúng giờ</span>';
-        } else if (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
+        if (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
             statusBadge = '<span class="badge bg-warning text-dark">⏳ Ăn sau</span>';
         } else if (item.status === CONFIG.MEAL_STATUS.NO_MEAL.id) {
             statusBadge = '<span class="badge bg-secondary">❌ Không ăn</span>';
         } else {
-            statusBadge = '<span class="badge bg-danger">⚠️ Chưa đăng ký</span>';
+            statusBadge = '<span class="badge bg-success">✅ Ăn đúng giờ</span>';
         }
 
         const mealIcon = item.mealType === 0 ? "🌅" : (item.mealType === 1 ? "☀️" : "🌇");
-        const formattedTime = item.registeredAt ? new Date(item.registeredAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "-";
+        const formattedTime = item.registeredAt ? new Date(item.registeredAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "Mặc định";
         const noteText = item.lateReason ? `<span class="text-danger fw-bold">Ăn lúc: ${item.lateReason}</span>` : '<span class="text-muted">-</span>';
 
         return `
@@ -1187,8 +1169,9 @@ renderAdminReminders(dateStr, mealTypeId) {
     const mealInfo = getMealTypeInfo(targetMeal);
     const checkDeadline = MealService.checkMealDeadline(targetDate, targetMeal);
     const activeMembers = DB.getMembers().filter(m => m.isActive);
-    const unregistered = AdminService.getUnregisteredMembers(targetDate, targetMeal);
-    const registeredCount = activeMembers.length - unregistered.length;
+    const specialMembers = AdminService.getSpecialMealMembers(targetDate, targetMeal);
+    const mealStat = AdminService.getStatistics(targetDate).find(s => s.mealType === targetMeal);
+    const totalEatingCount = mealStat ? mealStat.totalEatingCount : activeMembers.length;
 
     // Cập nhật thẻ tóm tắt
     const elTotal = document.getElementById("reminderTotalMembers");
@@ -1198,17 +1181,17 @@ renderAdminReminders(dateStr, mealTypeId) {
     const elTableBadge = document.getElementById("unregisteredTableCountBadge");
 
     if (elTotal) elTotal.textContent = activeMembers.length;
-    if (elReg) elReg.textContent = registeredCount;
-    if (elUnreg) elUnreg.textContent = unregistered.length;
-    if (elTableBadge) elTableBadge.textContent = `${unregistered.length} người`;
+    if (elReg) elReg.textContent = totalEatingCount;
+    if (elUnreg) elUnreg.textContent = specialMembers.length;
+    if (elTableBadge) elTableBadge.textContent = `${specialMembers.length} người`;
 
     if (elBadge) {
         if (checkDeadline.isExpired) {
             elBadge.className = "p-2 rounded text-center fw-bold border bg-danger bg-opacity-10 text-danger border-danger";
-            elBadge.innerHTML = `🔒 ĐÃ KHÓA ĐĂNG KÝ (Lúc ${mealInfo.deadline})`;
+            elBadge.innerHTML = `🔒 ĐÃ KHÓA ĐỔI TRẠNG THÁI (Lúc ${mealInfo.deadline})`;
         } else {
             elBadge.className = "p-2 rounded text-center fw-bold border bg-success bg-opacity-10 text-success border-success";
-            elBadge.innerHTML = `🟢 ĐANG MỞ ĐĂNG KÝ (Khóa lúc ${mealInfo.deadline})`;
+            elBadge.innerHTML = `🟢 ĐANG MỞ ĐỔI TRẠNG THÁI (Khóa lúc ${mealInfo.deadline})`;
         }
     }
 
@@ -1218,15 +1201,15 @@ renderAdminReminders(dateStr, mealTypeId) {
         previewEl.value = AdminService.generateReminderMessage(targetDate, targetMeal);
     }
 
-    // Render bảng thành viên chưa đăng ký
+    // Render bảng thành viên báo Ăn sau / Không ăn
     const tbody = document.getElementById("unregisteredMembersTableBody");
     if (!tbody) return;
 
-    if (unregistered.length === 0) {
+    if (specialMembers.length === 0) {
         tbody.innerHTML = `
                 <tr>
-                    <td colspan="5" class="py-4 text-success fw-bold">
-                        🎉 Tuyệt vời! Tất cả ${activeMembers.length} thành viên đều đã đăng ký bữa ăn này!
+                    <td colspan="6" class="py-4 text-success fw-bold">
+                        🎉 Tất cả ${activeMembers.length} thành viên đều ăn đúng giờ (chưa có ai báo ăn sau hoặc nghỉ ăn).
                     </td>
                 </tr>
             `;
@@ -1234,16 +1217,17 @@ renderAdminReminders(dateStr, mealTypeId) {
     }
 
     const users = DB.getUsers();
-    tbody.innerHTML = unregistered.map((m, index) => {
+    tbody.innerHTML = specialMembers.map((m, index) => {
         const user = users.find(u => u.memberId === m.id);
         return `
                 <tr>
                     <td>${index + 1}</td>
                     <td class="text-start fw-bold text-dark">${m.fullName}</td>
                     <td>${m.department || "-"}</td>
+                    <td><span class="badge ${m.statusInfo.badgeClass}">${m.statusInfo.name}</span></td>
                     <td>${user ? `<code>${user.userName}</code>` : '<span class="badge bg-secondary">Chưa có</span>'}</td>
                     <td>
-                        <a href="#admin-override" class="btn btn-sm btn-outline-danger" 
+                        <a href="#admin-override" class="btn btn-sm btn-outline-primary" 
                            onclick="App.prefillOverrideMember(${m.id}, '${targetDate}', ${targetMeal})">
                             ✏️ Đăng ký thay
                         </a>

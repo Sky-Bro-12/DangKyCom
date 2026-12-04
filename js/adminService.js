@@ -3,20 +3,40 @@
  */
 
 const AdminService = {
-    // Lấy danh sách đăng ký cơm theo ngày
+    // Lấy danh sách đăng ký cơm theo ngày (Mặc định tất cả thành viên là Ăn đúng giờ)
     getRegistrationsByDate(dateStr) {
         const registrations = DB.getRegistrations().filter(r => r.mealDate === dateStr);
-        const members = DB.getMembers();
+        const members = DB.getMembers().filter(m => m.isActive);
 
-        const results = registrations.map(r => {
-            const member = members.find(m => m.id === r.memberId);
-            return {
-                ...r,
-                memberName: member ? member.fullName : `Thành viên #${r.memberId}`,
-                memberIsActive: member ? member.isActive : false,
-                mealInfo: getMealTypeInfo(r.mealType),
-                statusInfo: getMealStatusInfo(r.status)
-            };
+        const mealTypes = [
+            CONFIG.MEAL_TYPES.BREAKFAST,
+            CONFIG.MEAL_TYPES.LUNCH,
+            CONFIG.MEAL_TYPES.DINNER
+        ];
+
+        const results = [];
+        mealTypes.forEach(meal => {
+            members.forEach(member => {
+                const reg = registrations.find(r => r.mealType === meal.id && r.memberId === member.id);
+                const status = (reg && reg.status !== null && reg.status !== undefined && reg.status !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+                    ? reg.status
+                    : CONFIG.MEAL_STATUS.ON_TIME.id;
+
+                results.push({
+                    id: reg ? reg.id : `default_${dateStr}_${member.id}_${meal.id}`,
+                    memberId: member.id,
+                    mealDate: dateStr,
+                    mealType: meal.id,
+                    status: status,
+                    registeredAt: reg ? reg.registeredAt : null,
+                    lateReason: reg ? reg.lateReason : null,
+                    memberName: member.fullName,
+                    memberIsActive: member.isActive,
+                    mealInfo: meal,
+                    statusInfo: getMealStatusInfo(status),
+                    isDefault: !reg
+                });
+            });
         });
 
         // Sắp xếp theo bữa ăn, sau đó theo tên thành viên
@@ -24,7 +44,7 @@ const AdminService = {
             if (a.mealType !== b.mealType) {
                 return a.mealType - b.mealType;
             }
-            return a.memberName.localeCompare(b.memberName);
+            return a.memberName.localeCompare(b.memberName, "vi");
         });
 
         return results;
@@ -184,7 +204,7 @@ const AdminService = {
         return results;
     },
 
-    // Thống kê số lượng suất ăn (Khắc phục triệt để lỗi logic đếm số người chưa đăng ký)
+    // Thống kê số lượng suất ăn (Mặc định tất cả mọi người là Ăn đúng giờ, bỏ Chưa đăng ký)
     getStatistics(dateStr) {
         const activeMembers = DB.getMembers().filter(m => m.isActive);
         const totalMembers = activeMembers.length;
@@ -199,20 +219,21 @@ const AdminService = {
         return mealTypes.map(meal => {
             const mealRegistrations = registrations.filter(r => r.mealType === meal.id);
 
-            const onTimeCount = mealRegistrations.filter(r => r.status === CONFIG.MEAL_STATUS.ON_TIME.id).length;
-            const afterMealCount = mealRegistrations.filter(r => r.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id).length;
-            const noMealCount = mealRegistrations.filter(r => r.status === CONFIG.MEAL_STATUS.NO_MEAL.id).length;
+            // Số người chủ động báo Ăn sau và Không ăn
+            const afterMealCount = activeMembers.filter(m => {
+                const reg = mealRegistrations.find(r => r.memberId === m.id);
+                return reg && reg.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+            }).length;
 
-            // Số người đã được đánh dấu trạng thái "Chưa đăng ký - Quá hạn"
-            const markedNotRegistered = mealRegistrations.filter(r => r.status === CONFIG.MEAL_STATUS.NOT_REGISTERED.id).length;
+            const noMealCount = activeMembers.filter(m => {
+                const reg = mealRegistrations.find(r => r.memberId === m.id);
+                return reg && reg.status === CONFIG.MEAL_STATUS.NO_MEAL.id;
+            }).length;
 
-            // Số thành viên hoàn toàn chưa có bản ghi nào trong hệ thống
-            const unrecordedCount = Math.max(0, totalMembers - mealRegistrations.length);
+            // Tất cả thành viên còn lại mặc định là Ăn đúng giờ
+            const onTimeCount = Math.max(0, totalMembers - afterMealCount - noMealCount);
 
-            // Tổng số người chưa đăng ký = số người đã bị gán quá hạn + số người chưa ghi nhận
-            const notRegisteredCount = markedNotRegistered + unrecordedCount;
-
-            // Tổng số người dự kiến ăn = Ăn đúng giờ + Ăn sau
+            // Tổng số người dự kiến ăn = Ăn đúng giờ + Ăn sau = totalMembers - noMealCount
             const totalEatingCount = onTimeCount + afterMealCount;
 
             return {
@@ -223,18 +244,18 @@ const AdminService = {
                 onTimeCount,
                 afterMealCount,
                 noMealCount,
-                notRegisteredCount,
+                notRegisteredCount: 0,
                 totalEatingCount
             };
         });
     },
 
     // ==========================================
-    // NHẮC NHỞ & XỬ LÝ CHƯA ĐĂNG KÝ
+    // BÁO CÁO & XỬ LÝ DANH SÁCH BÁO NGHỈ / ĂN SAU
     // ==========================================
 
-    // Lấy danh sách thành viên chưa đăng ký cho bữa ăn cụ thể trong ngày
-    getUnregisteredMembers(dateStr, mealTypeId) {
+    // Lấy danh sách thành viên báo Không ăn hoặc Ăn sau cho bữa ăn cụ thể trong ngày
+    getSpecialMealMembers(dateStr, mealTypeId) {
         const activeMembers = DB.getMembers().filter(m => m.isActive);
         const registrations = DB.getRegistrations().filter(r => 
             r.mealDate === dateStr && 
@@ -243,35 +264,54 @@ const AdminService = {
 
         return activeMembers.filter(m => {
             const reg = registrations.find(r => r.memberId === m.id);
-            // Chưa có bản ghi hoặc đã bị gán trạng thái Quá hạn
-            return !reg || reg.status === CONFIG.MEAL_STATUS.NOT_REGISTERED.id;
+            return reg && (reg.status === CONFIG.MEAL_STATUS.NO_MEAL.id || reg.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
+        }).map(m => {
+            const reg = registrations.find(r => r.memberId === m.id);
+            return {
+                ...m,
+                mealStatus: reg ? reg.status : CONFIG.MEAL_STATUS.ON_TIME.id,
+                statusInfo: reg ? getMealStatusInfo(reg.status) : CONFIG.MEAL_STATUS.ON_TIME
+            };
         });
     },
 
-    // Tạo mẫu tin nhắn nhắc nhở đẹp mắt để copy gửi Zalo / Telegram
+    // Giữ hàm getUnregisteredMembers để tương thích nhưng trả về danh sách báo Không ăn / Ăn sau
+    getUnregisteredMembers(dateStr, mealTypeId) {
+        return this.getSpecialMealMembers(dateStr, mealTypeId);
+    },
+
+    // Tạo mẫu tin nhắn báo cơm đẹp mắt để copy gửi Zalo
     generateReminderMessage(dateStr, mealTypeId) {
         const mealInfo = getMealTypeInfo(Number(mealTypeId));
-        const unregistered = this.getUnregisteredMembers(dateStr, mealTypeId);
         const activeMembers = DB.getMembers().filter(m => m.isActive);
         const dateFormatted = TimeSimulator.formatDateTimeDisplay(new Date(dateStr + "T00:00:00")).split(" ")[0];
 
-        let msg = `🍚 [NHẮC NHỞ ĐĂNG KÝ CƠM] 🍚\n`;
+        const registrations = DB.getRegistrations().filter(r => r.mealDate === dateStr && r.mealType === Number(mealTypeId));
+        const afterMealList = activeMembers.filter(m => registrations.some(r => r.memberId === m.id && r.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id));
+        const noMealList = activeMembers.filter(m => registrations.some(r => r.memberId === m.id && r.status === CONFIG.MEAL_STATUS.NO_MEAL.id));
+        const onTimeCount = Math.max(0, activeMembers.length - afterMealList.length - noMealList.length);
+        const totalEating = onTimeCount + afterMealList.length;
+
+        let msg = `🍚 [THÔNG BÁO BÁO CƠM] 🍚\n`;
         msg += `📅 Ngày: ${dateFormatted}\n`;
         msg += `🍽️ Bữa ăn: ${mealInfo.name.toUpperCase()} (Giờ ăn: ${mealInfo.mealTime})\n`;
-        msg += `⏰ Hạn chốt đăng ký: ${mealInfo.deadline}\n`;
+        msg += `⏰ Hạn chốt đổi trạng thái: ${mealInfo.deadline}\n`;
         msg += `------------------------------------\n`;
+        msg += `📌 QUÂN SỐ NẤU: ${totalEating}/${activeMembers.length} người\n`;
+        msg += `   • Ăn đúng giờ: ${onTimeCount} người (Mặc định)\n`;
 
-        if (unregistered.length === 0) {
-            msg += `🎉 Tuyệt vời! Toàn bộ ${activeMembers.length} thành viên đã hoàn tất đăng ký!\n`;
-        } else {
-            msg += `⚠️ Còn ${unregistered.length}/${activeMembers.length} anh em CHƯA ĐĂNG KÝ:\n`;
-            unregistered.forEach((m, idx) => {
-                const dept = m.department ? ` - ${m.department}` : "";
-                msg += `${idx + 1}. ${m.fullName}${dept}\n`;
-            });
-            msg += `\n👉 Đề nghị anh em vào hệ thống đăng ký ngay trước ${mealInfo.deadline}:\n`;
-            msg += window.location.href.split("#")[0];
+        if (afterMealList.length > 0) {
+            msg += `   • ⏳ Ăn sau (${afterMealList.length} người): ${afterMealList.map(m => m.fullName).join(", ")}\n`;
         }
+        if (noMealList.length > 0) {
+            msg += `   • ❌ Báo nghỉ (${noMealList.length} người): ${noMealList.map(m => m.fullName).join(", ")}\n`;
+        }
+        if (afterMealList.length === 0 && noMealList.length === 0) {
+            msg += `   ✨ Tất cả ${activeMembers.length} anh em đều ăn đúng giờ!\n`;
+        }
+
+        msg += `\n👉 Anh em nào bận cần Ăn sau hoặc Không ăn, vui lòng cập nhật trên web trước ${mealInfo.deadline}:\n`;
+        msg += window.location.href.split("#")[0];
 
         return msg;
     },
@@ -281,10 +321,10 @@ const AdminService = {
         const stats = this.getStatistics(dateStr);
         const BOM = "\uFEFF";
         let csv = BOM + `BÁO CÁO THỐNG KÊ SUẤT ĂN NGÀY ${dateStr}\n\n`;
-        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Chưa đăng ký,Tổng suất dự kiến ăn,Tổng thành viên\n";
+        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Tổng suất ăn,Tổng quân số\n";
 
         stats.forEach(s => {
-            csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.afterMealCount},${s.noMealCount},${s.notRegisteredCount},${s.totalEatingCount},${s.totalMembers}\n`;
+            csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.afterMealCount},${s.noMealCount},${s.totalEatingCount},${s.totalMembers}\n`;
         });
 
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });

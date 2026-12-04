@@ -35,70 +35,9 @@ const Scheduler = {
         }
     },
 
-    // Kiểm tra và tự động gán trạng thái Chưa đăng ký - Quá hạn
+    // Hệ thống mặc định tất cả mọi người luôn là Ăn đúng giờ, không tự động gán Chưa đăng ký
     checkUnregisteredMembers() {
-        const todayStr = TimeSimulator.getTodayString();
-        const todayDate = new Date(todayStr + "T00:00:00");
-        const now = TimeSimulator.now();
-
-        const mealDeadlines = [
-            CONFIG.MEAL_TYPES.BREAKFAST,
-            CONFIG.MEAL_TYPES.LUNCH,
-            CONFIG.MEAL_TYPES.DINNER
-        ];
-
-        const activeMembers = DB.getMembers().filter(m => m.isActive);
-        if (activeMembers.length === 0) return;
-
-        let allRegistrations = DB.getRegistrations();
-        let totalMarked = 0;
-
-        mealDeadlines.forEach(meal => {
-            const deadlineDate = new Date(todayDate);
-            deadlineDate.setHours(meal.deadlineHour, meal.deadlineMinute, 0, 0);
-
-            // Chưa đến giờ khóa đăng ký thì bỏ qua
-            if (now < deadlineDate) {
-                return;
-            }
-
-            // Lấy danh sách thành viên đã có đăng ký bữa này trong ngày
-            const registeredMemberIds = allRegistrations
-                .filter(r => r.mealDate === todayStr && r.mealType === meal.id)
-                .map(r => r.memberId);
-
-            // Tìm những thành viên đang hoạt động nhưng chưa có bất kỳ đăng ký nào
-            const missingMembers = activeMembers.filter(m => !registeredMemberIds.includes(m.id));
-
-            if (missingMembers.length > 0) {
-                let maxId = allRegistrations.length > 0 ?
-                    Math.max(...allRegistrations.map(r => r.id || 0)) : 0;
-
-                missingMembers.forEach(member => {
-                    maxId++;
-                    allRegistrations.push({
-                        id: maxId,
-                        memberId: member.id,
-                        mealDate: todayStr,
-                        mealType: meal.id,
-                        status: CONFIG.MEAL_STATUS.NOT_REGISTERED.id,
-                        registeredAt: null,
-                        lateReason: null
-                    });
-                    totalMarked++;
-                });
-
-                console.log(
-                    `[Scheduler] Đã tự động chốt ${missingMembers.length} thành viên chưa đăng ký ${meal.name}.`
-                );
-            }
-        });
-
-        if (totalMarked > 0) {
-            DB.saveRegistrations(allRegistrations);
-            // Phát sự kiện để cập nhật lại các bảng nếu đang mở
-            window.dispatchEvent(new CustomEvent("meal_registrations_updated"));
-        }
+        return;
     }
 };
 

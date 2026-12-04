@@ -106,12 +106,12 @@ function getMealTypeInfo(type) {
         CONFIG.MEAL_TYPES.BREAKFAST;
 }
 
-// Helper lấy thông tin MealStatus theo id hoặc key
+// Helper lấy thông tin MealStatus theo id hoặc key (Mặc định: Ăn đúng giờ)
 function getMealStatusInfo(status) {
     if (typeof status === "number") {
-        return Object.values(CONFIG.MEAL_STATUS).find(s => s.id === status) || CONFIG.MEAL_STATUS.NOT_REGISTERED;
+        return Object.values(CONFIG.MEAL_STATUS).find(s => s.id === status) || CONFIG.MEAL_STATUS.ON_TIME;
     }
     return CONFIG.MEAL_STATUS[status?.toUpperCase()] ||
         Object.values(CONFIG.MEAL_STATUS).find(s => s.key === status) ||
-        CONFIG.MEAL_STATUS.NOT_REGISTERED;
+        CONFIG.MEAL_STATUS.ON_TIME;
 }

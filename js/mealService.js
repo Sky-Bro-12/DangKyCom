@@ -81,37 +81,38 @@ const MealService = {
                 return;
             }
 
-            // Kiểm tra đã đăng ký bữa này chưa
-            const isRegistered = registrations.some(r => r.mealType === meal.id);
-            if (!isRegistered) {
-                const deadlineDate = new Date(todayDate);
-                deadlineDate.setHours(meal.deadlineHour, meal.deadlineMinute, 0, 0);
+            const currentReg = registrations.find(r => r.mealType === meal.id);
+            const status = currentReg ? currentReg.status : CONFIG.MEAL_STATUS.ON_TIME.id;
+            const statusInfo = getMealStatusInfo(status);
 
-                const diffMs = deadlineDate - now;
-                const isPastDeadline = diffMs <= 0;
-                const remainingSeconds = Math.max(0, Math.floor(diffMs / 1000));
-                const remainingMinutes = Math.floor(remainingSeconds / 60);
-                const remainingSecs = remainingSeconds % 60;
-                const isUrgent = !isPastDeadline && remainingMinutes < 30;
+            const deadlineDate = new Date(todayDate);
+            deadlineDate.setHours(meal.deadlineHour, meal.deadlineMinute, 0, 0);
 
-                let timeFormatted = "";
-                if (!isPastDeadline) {
-                    if (remainingMinutes >= 60) {
-                        const hours = Math.floor(remainingMinutes / 60);
-                        const mins = remainingMinutes % 60;
-                        timeFormatted = `${hours} giờ ${mins} phút`;
-                    } else {
-                        timeFormatted = `${remainingMinutes} phút ${remainingSecs} giây`;
-                    }
-                }
+            const diffMs = deadlineDate - now;
+            const isPastDeadline = diffMs <= 0;
+            const remainingSeconds = Math.max(0, Math.floor(diffMs / 1000));
+            const remainingMinutes = Math.floor(remainingSeconds / 60);
+            const remainingSecs = remainingSeconds % 60;
+            const isUrgent = !isPastDeadline && remainingMinutes < 30;
 
-                let text = "";
-                if (isPastDeadline) {
-                    text = `Đã hết hạn đăng ký ${meal.name} (khóa lúc ${meal.deadline}). Vui lòng liên hệ Quản trị viên nếu cần hỗ trợ.`;
-                } else if (isUrgent) {
-                    text = `🚨 KHẨN CẤP: ${meal.name} sắp đóng cổng đăng ký! Còn ${timeFormatted} (khóa lúc ${meal.deadline}).`;
+            let timeFormatted = "";
+            if (!isPastDeadline) {
+                if (remainingMinutes >= 60) {
+                    const hours = Math.floor(remainingMinutes / 60);
+                    const mins = remainingMinutes % 60;
+                    timeFormatted = `${hours} giờ ${mins} phút`;
                 } else {
-                    text = `Bạn chưa đăng ký ${meal.name}. Vui lòng hoàn tất trước ${meal.deadline} (còn ${timeFormatted}).`;
+                    timeFormatted = `${remainingMinutes} phút ${remainingSecs} giây`;
+                }
+            }
+
+            // Nhắc nhở thành viên về trạng thái bữa ăn trước giờ khóa
+            if (!isPastDeadline) {
+                let text = "";
+                if (currentReg && currentReg.status !== CONFIG.MEAL_STATUS.ON_TIME.id) {
+                    text = `Bữa ${meal.name}: Bạn đang chọn <strong class="text-danger">${statusInfo.name}</strong>. Có thể đổi lại trước ${meal.deadline} (còn ${timeFormatted}).`;
+                } else {
+                    text = `Bữa ${meal.name}: Mặc định là <strong class="text-success">Ăn đúng giờ</strong>. Nếu cần đổi sang Ăn sau hoặc Không ăn, vui lòng chọn trước ${meal.deadline} (còn ${timeFormatted}).`;
                 }
 
                 reminders.push({

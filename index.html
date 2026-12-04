@@ -215,7 +215,6 @@
                                     <th class="text-success">Ăn đúng giờ</th>
                                     <th class="text-warning">Ăn sau</th>
                                     <th class="text-secondary">Không ăn</th>
-                                    <th class="text-danger">Chưa đăng ký</th>
                                     <th class="table-primary text-primary fw-bold fs-6">TỔNG SUẤT NẤU</th>
                                     <th>Tổng quân số</th>
                                 </tr>
@@ -255,7 +254,6 @@
                                 <option value="0">✅ Ăn đúng giờ</option>
                                 <option value="2">⏳ Ăn sau</option>
                                 <option value="1">❌ Không ăn</option>
-                                <option value="unregistered">⚠️ Chưa đăng ký</option>
                             </select>
                         </div>
                         <!-- Tìm kiếm tên -->
@@ -291,7 +289,7 @@
         <section id="view-meal-register" class="app-view d-none">
             <div class="text-center mb-4">
                 <h2 class="fw-bold text-success">ĐĂNG KÝ CƠM HẰNG NGÀY</h2>
-                <p class="text-muted">Vui lòng chọn trạng thái ăn cho từng bữa trước giờ khóa quy định.</p>
+                <p class="text-muted">Mặc định tất cả mọi người luôn là <strong class="text-success">Ăn đúng giờ</strong>. Nếu bạn muốn <strong>Ăn sau</strong> hoặc <strong>Không ăn</strong>, vui lòng chọn bên dưới và bấm lưu trước giờ khóa quy định.</p>
             </div>
 
             <!-- Vùng hiển thị thông báo nhắc nhở -->
@@ -589,7 +587,6 @@
                                         <th class="text-success">Ăn đúng giờ</th>
                                         <th class="text-warning">Ăn sau</th>
                                         <th class="text-secondary">Không ăn</th>
-                                        <th class="text-danger">Chưa đăng ký</th>
                                         <th class="table-primary text-primary">Tổng dự kiến ăn</th>
                                         <th>Tổng thành viên</th>
                                     </tr>
@@ -607,8 +604,8 @@
         <section id="view-admin-reminders" class="app-view d-none">
             <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
                 <div>
-                    <h2 class="fw-bold text-dark mb-1">🔔 TRUNG TÂM NHẮC NHỞ ĐĂNG KÝ CƠM</h2>
-                    <p class="text-muted mb-0">Kiểm tra ai chưa đăng ký cơm trước giờ chốt và gửi tin nhắn nhắc nhở tới nhóm Zalo.</p>
+                    <h2 class="fw-bold text-dark mb-1">🔔 TRUNG TÂM THÔNG BÁO BÁO CƠM</h2>
+                    <p class="text-muted mb-0">Theo dõi quân số ăn mặc định, danh sách thành viên báo Ăn sau / Không ăn và gửi tin nhắn báo cơm tới nhóm Zalo.</p>
                 </div>
                 <div>
                     <button class="btn btn-outline-primary me-2" onclick="App.showReminderZaloConfigModal()">
@@ -623,7 +620,7 @@
                 <div class="card-body">
                     <div class="row g-3 align-items-end">
                         <div class="col-md-4">
-                            <label class="form-label fw-bold">Chọn ngày nhắc nhở:</label>
+                            <label class="form-label fw-bold">Chọn ngày:</label>
                             <input type="date" id="adminReminderDate" class="form-control"
                                 onchange="App.handleAdminReminderFilterChange()">
                         </div>
@@ -658,15 +655,15 @@
                 <div class="col-md-4 mb-2 mb-md-0">
                     <div class="card border-0 bg-success bg-opacity-10 text-success shadow-sm h-100">
                         <div class="card-body text-center py-3">
-                            <h6 class="text-muted mb-1">Đã Đăng Ký Cơm</h6>
+                            <h6 class="text-muted mb-1">Dự Kiến Ăn Cơm (Đúng giờ + Ăn sau)</h6>
                             <h2 class="fw-bold mb-0" id="reminderRegisteredCount">0</h2>
                         </div>
                     </div>
                 </div>
                 <div class="col-md-4">
-                    <div class="card border-0 bg-danger bg-opacity-10 text-danger shadow-sm h-100">
+                    <div class="card border-0 bg-warning bg-opacity-10 text-dark shadow-sm h-100">
                         <div class="card-body text-center py-3">
-                            <h6 class="text-muted mb-1">Chưa Đăng Ký (Cần Nhắc)</h6>
+                            <h6 class="text-muted mb-1">Báo Ăn Sau / Không Ăn</h6>
                             <h2 class="fw-bold mb-0" id="reminderUnregisteredCount">0</h2>
                         </div>
                     </div>
@@ -677,7 +674,7 @@
             <div class="card shadow-sm mb-4 border-warning">
                 <div
                     class="card-header bg-warning bg-opacity-25 d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <span class="fw-bold text-dark">📢 Mẫu Tin Nhắn Nhắc Nhở Gửi Nhóm Chat Zalo</span>
+                    <span class="fw-bold text-dark">📢 Mẫu Tin Nhắn Báo Cơm Gửi Nhóm Chat Zalo</span>
                     <div class="d-flex gap-2">
                         <button class="btn btn-sm btn-primary fw-bold" onclick="App.copyReminderMessage()">
                             📋 Sao Chép Tin Nhắn
@@ -691,16 +688,16 @@
                     <textarea id="reminderMessagePreview" class="form-control font-monospace" rows="6"
                         readonly></textarea>
                     <div class="form-text mt-2 text-muted">
-                        💡 <strong>Mẹo:</strong> Bấm <em>"💬 Gửi Tới Nhóm Zalo"</em> để tự động sao chép danh sách và mở ngay nhóm Zalo của đơn vị, bạn chỉ cần nhấn <kbd>Ctrl + V</kbd> là gửi xong!
+                        💡 <strong>Mẹo:</strong> Bấm <em>"💬 Gửi Tới Nhóm Zalo"</em> để tự động sao chép thông báo quân số và mở ngay nhóm Zalo của đơn vị, bạn chỉ cần nhấn <kbd>Ctrl + V</kbd> là gửi xong!
                     </div>
                 </div>
             </div>
 
-            <!-- Bảng danh sách chi tiết các thành viên chưa đăng ký -->
+            <!-- Bảng danh sách chi tiết các thành viên báo Ăn sau / Không ăn -->
             <div class="card shadow-sm">
-                <div class="card-header bg-danger text-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>📋 Danh sách thành viên CHƯA ĐĂNG KÝ bữa này</span>
-                    <span id="unregisteredTableCountBadge" class="badge bg-light text-danger">0 người</span>
+                <div class="card-header bg-warning text-dark fw-bold d-flex justify-content-between align-items-center">
+                    <span>📋 Danh sách thành viên báo ĂN SAU / KHÔNG ĂN bữa này</span>
+                    <span id="unregisteredTableCountBadge" class="badge bg-dark text-white">0 người</span>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -710,6 +707,7 @@
                                     <th style="width: 60px;">STT</th>
                                     <th class="text-start">Họ và tên</th>
                                     <th>Phòng / Tổ</th>
+                                    <th>Trạng thái đã báo</th>
                                     <th>Tài khoản</th>
                                     <th style="width: 150px;">Thao tác</th>
                                 </tr>
@@ -944,7 +942,7 @@
                 </div>
                 <div class="modal-body p-4">
                     <p class="small text-muted mb-3">
-                        Hệ thống sẽ tự động sao chép danh sách anh em chưa đăng ký và mở ngay nhóm Zalo để bạn dán (<kbd>Ctrl + V</kbd>) gửi vào nhóm trong tích tắc.
+                        Hệ thống sẽ tự động sao chép thông báo quân số báo cơm (gồm danh sách Ăn sau / Không ăn) và mở ngay nhóm Zalo để bạn dán (<kbd>Ctrl + V</kbd>) gửi vào nhóm trong tích tắc.
                     </p>
 
                     <div class="mb-3">
