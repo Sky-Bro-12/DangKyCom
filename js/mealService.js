@@ -172,15 +172,18 @@ const MealService = {
                 Number(r.mealType) === Number(selection.mealType)
             );
 
+            const nextStatus = Number(selection.status);
             if (existingIndex >= 0) {
-                // Cập nhật
-                allRegistrations[existingIndex].memberId = Number(memberId);
-                allRegistrations[existingIndex].mealType = Number(selection.mealType);
-                allRegistrations[existingIndex].status = Number(selection.status);
-                allRegistrations[existingIndex].registeredAt = nowIso;
-                changedItems.push(allRegistrations[existingIndex]);
-            } else {
-                // Tạo mới
+                const prevStatus = Number(allRegistrations[existingIndex].status);
+                if (prevStatus !== nextStatus) {
+                    allRegistrations[existingIndex].memberId = Number(memberId);
+                    allRegistrations[existingIndex].mealType = Number(selection.mealType);
+                    allRegistrations[existingIndex].status = nextStatus;
+                    allRegistrations[existingIndex].registeredAt = nowIso;
+                    changedItems.push(allRegistrations[existingIndex]);
+                }
+            } else if (nextStatus !== CONFIG.MEAL_STATUS.ON_TIME.id) {
+                // Chỉ tạo bản ghi mới khi khác mặc định (Ăn sau hoặc Không ăn) để lưu & tải nhanh hơn
                 const newId = allRegistrations.length > 0 ?
                     Math.max(...allRegistrations.map(r => Number(r.id) || 0)) + 1 : 1;
 
@@ -189,7 +192,7 @@ const MealService = {
                     memberId: Number(memberId),
                     mealDate: dateStr,
                     mealType: Number(selection.mealType),
-                    status: Number(selection.status),
+                    status: nextStatus,
                     registeredAt: nowIso,
                     lateReason: null
                 };
@@ -199,7 +202,7 @@ const MealService = {
             savedCount++;
         });
 
-        if (savedCount > 0) {
+        if (changedItems.length > 0) {
             // Lưu ngay vào cache cục bộ
             DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
         }
@@ -216,7 +219,7 @@ const MealService = {
     async saveRegistrationsAsync(memberId, dateStr, selections) {
         const localRes = this.prepareAndSaveLocalRegistrations(memberId, dateStr, selections);
         if (localRes.changedItems.length === 0) {
-            return { ...localRes, syncedToCloud: false };
+            return { ...localRes, syncedToCloud: true, noChangeNeeded: true };
         }
 
         if (!DB.isCloudReady) {

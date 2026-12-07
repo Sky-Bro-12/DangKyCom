@@ -60,6 +60,25 @@ const AuthService = {
         };
     },
 
+    // Đăng nhập có đồng bộ Cloud cho nhiều thiết bị
+    async loginAsync(userName, password) {
+        // Nếu thiết bị mới chưa đồng bộ xong danh sách users/members từ Cloud, tải trước khi xác thực
+        if (typeof DB !== "undefined" && DB.isCloudReady &&
+            (!DB.syncedCollections.has("users") || !DB.syncedCollections.has("members"))) {
+            await DB.syncAuthDataFromCloud();
+        }
+
+        let res = this.login(userName, password);
+        if (!res.success && typeof DB !== "undefined" && DB.isCloudReady) {
+            // Thử tải lại dữ liệu mới nhất từ Cloud phòng trường hợp Admin vừa tạo/đổi mật khẩu trên máy khác
+            const fetched = await DB.syncAuthDataFromCloud();
+            if (fetched) {
+                res = this.login(userName, password);
+            }
+        }
+        return res;
+    },
+
     // Đăng xuất
     logout() {
         DB.remove(CONFIG.STORAGE_KEYS.CURRENT_USER);

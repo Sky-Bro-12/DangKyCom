@@ -55,8 +55,23 @@ const App = {
             this.refreshCurrentView();
         });
 
-        // Lắng nghe dữ liệu đồng bộ từ Google Cloud Firestore
-        window.addEventListener("cloud-data-updated", () => {
+        // Lắng nghe dữ liệu đồng bộ từ Google Cloud Firestore (cập nhật thông minh tránh gián đoạn thao tác)
+        window.addEventListener("cloud-data-updated", (e) => {
+            const col = e && e.detail ? e.detail.collection : null;
+            if (this.currentView === "login") return;
+            if (document.querySelector(".modal.show")) return;
+
+            if (this.currentView === "meal-register") {
+                if (col !== "registrations") return;
+                const member = AuthService.getCurrentMember();
+                if (!member) return;
+                const sig = MealService.getMemberRegistrationsForDate(member.id, this.activeMealDate)
+                    .map(r => `${r.mealType}:${r.status}`)
+                    .sort()
+                    .join("|");
+                if (sig === this._lastMealRegSignature) return;
+            }
+
             this.refreshCurrentView();
         });
 
@@ -293,21 +308,35 @@ const App = {
     // ==========================================
     renderLogin() {
         const form = document.getElementById("loginForm");
-        form.onsubmit = (e) => {
+        form.onsubmit = async (e) => {
             e.preventDefault();
             const username = document.getElementById("loginUsername").value;
             const password = document.getElementById("loginPassword").value;
+            const submitBtn = form.querySelector('button[type="submit"]');
+            const originalHtml = submitBtn ? submitBtn.innerHTML : "ĐĂNG NHẬP";
 
-            const result = AuthService.login(username, password);
-            if (result.success) {
-                App.showToast(`Chào mừng ${result.user.fullName || result.user.userName}!`, "success");
-                if (result.user.role === CONFIG.ROLES.ADMIN) {
-                    window.location.hash = "#admin-meals";
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = "⏳ Đang đăng nhập & đồng bộ...";
+            }
+
+            try {
+                const result = await AuthService.loginAsync(username, password);
+                if (result.success) {
+                    App.showToast(`Chào mừng ${result.user.fullName || result.user.userName}!`, "success");
+                    if (normalizeMemberRole(result.user.role) === CONFIG.ROLES.ADMIN) {
+                        window.location.hash = "#admin-meals";
+                    } else {
+                        window.location.hash = "#meal-register";
+                    }
                 } else {
-                    window.location.hash = "#meal-register";
+                    App.showToast(result.message, "danger");
                 }
-            } else {
-                App.showToast(result.message, "danger");
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = originalHtml;
+                }
             }
         };
     },
@@ -380,8 +409,12 @@ const App = {
             reminderContainer.classList.add("d-none");
         }
 
-        // Lấy các đăng ký hiện tại trong ngày
+        // Lấy các đăng ký hiện tại trong ngày và lưu chữ ký để đồng bộ thông minh đa thiết bị
         const existingRegs = MealService.getMemberRegistrationsForDate(member.id, this.activeMealDate);
+        this._lastMealRegSignature = existingRegs
+            .map(r => `${r.mealType}:${r.status}`)
+            .sort()
+            .join("|");
 
         // Render từng card bữa ăn
         const meals = [
@@ -490,33 +523,49 @@ async saveMealRegistration() {
 
     const saveBtn = document.getElementById("mealRegisterSaveBtn");
     const originalBtnHtml = saveBtn ? saveBtn.innerHTML : "";
+
+    // 1. Lưu cục bộ và cập nhật giao diện ngay lập tức (0ms) để người dùng thấy phản hồi tức thì
+    const localRes = MealService.prepareAndSaveLocalRegistrations(member.id, dateStr, selections);
+    if (!localRes.success && localRes.changedItems.length === 0) {
+        this.showToast(localRes.errors.join("<br>"), "danger");
+        this.renderMealRegister(dateStr);
+        return;
+    }
+
+    this.renderMealRegister(dateStr);
+
+    if (localRes.errors.length > 0) {
+        this.showToast(localRes.errors.join("<br>"), "warning");
+    }
+
+    if (localRes.changedItems.length === 0) {
+        if (localRes.errors.length === 0) {
+            this.showToast("✅ Đã xác nhận trạng thái ăn cơm (Mặc định đúng giờ)!", "success");
+        }
+        return;
+    }
+
+    // 2. Đẩy đích danh các bữa vừa thay đổi lên Firebase
     if (saveBtn) {
         saveBtn.disabled = true;
-        saveBtn.innerHTML = "⏳ Đang lưu & đồng bộ lên hệ thống...";
+        saveBtn.innerHTML = "⏳ Đang đồng bộ lên hệ thống...";
     }
 
     try {
-        const result = await MealService.saveRegistrationsAsync(member.id, dateStr, selections);
+        const cloudRes = await DB.saveRegistrationItemsToCloud(localRes.changedItems);
 
-        if (result.success) {
-            if (result.syncedToCloud) {
-                this.showToast(`✅ Đã lưu và đồng bộ lên hệ thống (${result.savedCount} bữa ăn)!`, "success");
-            } else if (result.cloudReason === "resource-exhausted") {
-                this.showToast(
-                    `⚠️ Máy chủ Firebase đã hết hạn mức miễn phí hôm nay (Quota exceeded)! Dữ liệu tạm lưu trên máy, hệ thống chung chỉ cập nhật khi hạn mức được làm mới (15:00 giờ VN) hoặc nâng cấp gói Firebase.`,
-                    "danger"
-                );
-            } else {
-                this.showToast(
-                    `⚠️ Đã lưu tạm trên máy (${result.savedCount} bữa), nhưng CHƯA đẩy lên được hệ thống chung! Vui lòng kiểm tra mạng và bấm Lưu lại.`,
-                    "warning"
-                );
-            }
-            this.renderMealRegister(dateStr);
+        if (cloudRes.synced) {
+            this.showToast(`✅ Đã lưu và đồng bộ lên hệ thống (${localRes.changedItems.length} bữa ăn)!`, "success");
+        } else if (cloudRes.reason === "resource-exhausted") {
+            this.showToast(
+                `⚠️ Máy chủ Firebase đã hết hạn mức miễn phí hôm nay (Quota exceeded)! Dữ liệu tạm lưu trên máy, hệ thống chung chỉ cập nhật khi hạn mức được làm mới (15:00 giờ VN) hoặc nâng cấp gói Firebase.`,
+                "danger"
+            );
         } else {
-            const msg = result.errors.join("<br>");
-            this.showToast(msg, "danger");
-            this.renderMealRegister(dateStr);
+            this.showToast(
+                `⚠️ Đã lưu tạm trên máy, nhưng CHƯA đẩy lên được hệ thống chung! Vui lòng kiểm tra mạng và bấm Lưu lại.`,
+                "warning"
+            );
         }
     } finally {
         if (saveBtn) {

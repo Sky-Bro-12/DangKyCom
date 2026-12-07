@@ -116,15 +116,8 @@ const DB = {
             }
             this.firestore = firebase.firestore();
 
-            // Kích hoạt Offline Persistence của Firestore
-            this.firestore.enablePersistence({ synchronizeTabs: true }).catch(err => {
-                if (err.code === "failed-precondition") {
-                    console.warn("Nhiều tab đang mở, persistence chỉ bật trên 1 tab.");
-                } else if (err.code === "unimplemented") {
-                    console.warn("Trình duyệt không hỗ trợ offline persistence.");
-                }
-            });
-
+            // Sử dụng localStorage làm cache tức thì thay cho Firestore IndexedDB persistence
+            // để mỗi lần ghi/đọc trên nhiều thiết bị luôn đồng bộ trực tiếp với máy chủ trong ~150ms
             this.isCloudReady = true;
             console.log("🔥 Đã kết nối thành công Google Firebase Firestore!");
             this.updateCloudStatusBadge(true);
@@ -320,17 +313,6 @@ const DB = {
         this.set(this.PENDING_REGS_KEY, remaining);
     },
 
-    // Chờ máy chủ Firestore xác nhận đã ghi thành công (tránh trường hợp mới lưu ở IndexedDB cục bộ)
-    async waitForCloudServerAck(timeoutMs = 7000) {
-        if (!this.firestore || typeof this.firestore.waitForPendingWrites !== "function") {
-            return true;
-        }
-        return Promise.race([
-            this.firestore.waitForPendingWrites().then(() => true),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("CLOUD_SYNC_TIMEOUT")), timeoutMs))
-        ]);
-    },
-
     // Ghi 1 document đơn lẻ lên Firestore (tránh ghi đè cả collection để tiết kiệm hạn mức)
     async saveSingleDocToCloud(collectionName, docId, item) {
         if (!this.firestore || !this.isCloudReady) return { ok: false, reason: "cloud_not_ready" };
@@ -343,8 +325,47 @@ const DB = {
         }
     },
 
-    // Chỉ đẩy đúng các bản ghi đăng ký cơm vừa thay đổi (1-3 bản ghi) lên Cloud Firestore
-    async saveRegistrationItemsToCloud(items) {
+    // Tải trực tiếp danh sách tài khoản & thành viên mới nhất từ Firestore (dùng khi đăng nhập trên thiết bị mới)
+    async syncAuthDataFromCloud(timeoutMs = 5000) {
+        if (!this.firestore || !this.isCloudReady) return false;
+        try {
+            const fetchPromise = Promise.all([
+                this.firestore.collection("users").get(),
+                this.firestore.collection("members").get()
+            ]);
+            const [usersSnap, membersSnap] = await Promise.race([
+                fetchPromise,
+                new Promise((_, reject) => setTimeout(() => reject(new Error("AUTH_SYNC_TIMEOUT")), timeoutMs))
+            ]);
+
+            if (!usersSnap.empty) {
+                const cloudUsers = [];
+                usersSnap.forEach(doc => cloudUsers.push(doc.data()));
+                this.set(CONFIG.STORAGE_KEYS.USERS, cloudUsers);
+                this.syncedCollections.add("users");
+            }
+            if (!membersSnap.empty) {
+                const cloudMembers = [];
+                membersSnap.forEach(doc => cloudMembers.push(doc.data()));
+                this.set(CONFIG.STORAGE_KEYS.MEMBERS, cloudMembers);
+                this.syncedCollections.add("members");
+            }
+            this.lastCloudError = null;
+            this.updateCloudStatusBadge(true);
+            return true;
+        } catch (e) {
+            console.warn("Không thể tải dữ liệu đăng nhập từ Firestore:", e);
+            const msg = String(e && e.message || "");
+            if ((e && e.code === "resource-exhausted") || msg.includes("Quota") || msg.includes("resource-exhausted")) {
+                this.lastCloudError = "resource-exhausted";
+                this.updateCloudStatusBadge(false, "⚠️ Cloud hết hạn mức hôm nay (đợi sau 15h)");
+            }
+            return false;
+        }
+    },
+
+    // Chỉ đẩy đúng các bản ghi đăng ký cơm vừa thay đổi (1-3 bản ghi) lên Cloud Firestore (tốc độ nhanh, không chờ IndexedDB)
+    async saveRegistrationItemsToCloud(items, timeoutMs = 5000) {
         if (!Array.isArray(items) || items.length === 0) {
             return { synced: true };
         }
@@ -379,8 +400,10 @@ const DB = {
                 batch.set(colRef.doc(docId), normalized, { merge: true });
             });
 
-            await batch.commit();
-            await this.waitForCloudServerAck(7000);
+            await Promise.race([
+                batch.commit(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("CLOUD_SYNC_TIMEOUT")), timeoutMs))
+            ]);
 
             this.lastCloudError = null;
             this.clearPendingRegistrations(items);
