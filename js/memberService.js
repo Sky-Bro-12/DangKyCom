@@ -193,7 +193,8 @@ const MemberService = {
                 fullName: name
             };
             users.push(newUser);
-            DB.saveUsers(users);
+            DB.set(CONFIG.STORAGE_KEYS.USERS, users);
+            DB.saveSingleDocToCloud("users", newUser.id, newUser);
         }
 
         // Tự động sắp xếp theo vai trò & A-Z theo tên và đánh số mã thứ tự từ 1 đến hết
@@ -282,16 +283,19 @@ const MemberService = {
                 };
                 users.push(user);
             }
-            DB.saveUsers(users);
+            DB.set(CONFIG.STORAGE_KEYS.USERS, users);
+            DB.saveSingleDocToCloud("users", user.id, user);
         } else if (cleanPassword && user) {
             user.fullName = name;
             user.role = assignedRole;
             user.password = cleanPassword;
-            DB.saveUsers(users);
+            DB.set(CONFIG.STORAGE_KEYS.USERS, users);
+            DB.saveSingleDocToCloud("users", user.id, user);
         } else if (user) {
             user.fullName = name;
             user.role = assignedRole;
-            DB.saveUsers(users);
+            DB.set(CONFIG.STORAGE_KEYS.USERS, users);
+            DB.saveSingleDocToCloud("users", user.id, user);
         }
 
         // Tự động sắp xếp lại theo vai trò & A-Z của tên và cập nhật mã thứ tự 1..N
@@ -380,7 +384,8 @@ const MemberService = {
         }
 
         member.isActive = !member.isActive;
-        DB.saveMembers(members);
+        DB.set(CONFIG.STORAGE_KEYS.MEMBERS, members);
+        DB.saveSingleDocToCloud("members", `member_${member.id}`, member);
 
         return {
             success: true,
@@ -528,7 +533,8 @@ const MemberService = {
         };
 
         users.push(newUser);
-        DB.saveUsers(users);
+        DB.set(CONFIG.STORAGE_KEYS.USERS, users);
+        DB.saveSingleDocToCloud("users", newUser.id, newUser);
 
         return {
             success: true,

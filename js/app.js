@@ -501,6 +501,11 @@ async saveMealRegistration() {
         if (result.success) {
             if (result.syncedToCloud) {
                 this.showToast(`✅ Đã lưu và đồng bộ lên hệ thống (${result.savedCount} bữa ăn)!`, "success");
+            } else if (result.cloudReason === "resource-exhausted") {
+                this.showToast(
+                    `⚠️ Máy chủ Firebase đã hết hạn mức miễn phí hôm nay (Quota exceeded)! Dữ liệu tạm lưu trên máy, hệ thống chung chỉ cập nhật khi hạn mức được làm mới (15:00 giờ VN) hoặc nâng cấp gói Firebase.`,
+                    "danger"
+                );
             } else {
                 this.showToast(
                     `⚠️ Đã lưu tạm trên máy (${result.savedCount} bữa), nhưng CHƯA đẩy lên được hệ thống chung! Vui lòng kiểm tra mạng và bấm Lưu lại.`,

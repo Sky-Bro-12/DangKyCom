@@ -172,7 +172,7 @@ const AdminService = {
         const newHistoryId = allHistories.length > 0 ?
             Math.max(...allHistories.map(h => Number(h.id) || 0)) + 1 : 1;
 
-        allHistories.push({
+        const newHistoryRecord = {
             id: newHistoryId,
             memberId: Number(memberId),
             mealDate: dateStr,
@@ -183,14 +183,16 @@ const AdminService = {
             actorUserId: actorUserId || "admin",
             actionAt: nowIso,
             reason: cleanReason
-        });
+        };
+        allHistories.push(newHistoryRecord);
 
-        // Lưu cục bộ và chỉ đẩy bản ghi đăng ký vừa sửa lên Cloud
+        // Lưu cục bộ và chỉ đẩy bản ghi đăng ký + lịch sử vừa sửa lên Cloud
         DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
         if (updatedRegRecord) {
             DB.saveRegistrationItemsToCloud([updatedRegRecord]);
         }
-        DB.saveHistories(allHistories);
+        DB.set(CONFIG.STORAGE_KEYS.HISTORIES, allHistories);
+        DB.saveSingleDocToCloud("histories", String(newHistoryRecord.id), newHistoryRecord);
 
         return {
             success: true,
