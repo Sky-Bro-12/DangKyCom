@@ -464,7 +464,7 @@ handleDateChange(newDate) {
     this.renderMealRegister(newDate);
 },
 
-saveMealRegistration() {
+async saveMealRegistration() {
     const member = AuthService.getCurrentMember();
     if (!member) return;
 
@@ -488,15 +488,36 @@ saveMealRegistration() {
         };
     });
 
-    const result = MealService.saveRegistrations(member.id, dateStr, selections);
+    const saveBtn = document.getElementById("mealRegisterSaveBtn");
+    const originalBtnHtml = saveBtn ? saveBtn.innerHTML : "";
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = "⏳ Đang lưu & đồng bộ lên hệ thống...";
+    }
 
-    if (result.success) {
-        this.showToast(`Lưu thành công ${result.savedCount} suất đăng ký!`, "success");
-        this.renderMealRegister(dateStr);
-    } else {
-        const msg = result.errors.join("<br>");
-        this.showToast(msg, "danger");
-        this.renderMealRegister(dateStr);
+    try {
+        const result = await MealService.saveRegistrationsAsync(member.id, dateStr, selections);
+
+        if (result.success) {
+            if (result.syncedToCloud) {
+                this.showToast(`✅ Đã lưu và đồng bộ lên hệ thống (${result.savedCount} bữa ăn)!`, "success");
+            } else {
+                this.showToast(
+                    `⚠️ Đã lưu tạm trên máy (${result.savedCount} bữa), nhưng CHƯA đẩy lên được hệ thống chung! Vui lòng kiểm tra mạng và bấm Lưu lại.`,
+                    "warning"
+                );
+            }
+            this.renderMealRegister(dateStr);
+        } else {
+            const msg = result.errors.join("<br>");
+            this.showToast(msg, "danger");
+            this.renderMealRegister(dateStr);
+        }
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = originalBtnHtml || "💾 XÁC NHẬN ĐĂNG KÝ";
+        }
     }
 },
 
@@ -847,9 +868,9 @@ preparePublicMembersData(targetDate) {
     const list = [];
     mealTypes.forEach(meal => {
         activeMembers.forEach(member => {
-            const reg = registrations.find(r => r.mealType === meal.id && r.memberId === member.id);
-            const hasValidReg = reg && reg.status !== null && reg.status !== undefined && reg.status !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id;
-            const effectiveStatus = hasValidReg ? reg.status : CONFIG.MEAL_STATUS.ON_TIME.id;
+            const reg = registrations.find(r => Number(r.mealType) === Number(meal.id) && Number(r.memberId) === Number(member.id));
+            const hasValidReg = reg && reg.status !== null && reg.status !== undefined && Number(reg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id;
+            const effectiveStatus = hasValidReg ? Number(reg.status) : CONFIG.MEAL_STATUS.ON_TIME.id;
 
             list.push({
                 memberId: member.id,

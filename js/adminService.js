@@ -17,9 +17,9 @@ const AdminService = {
         const results = [];
         mealTypes.forEach(meal => {
             members.forEach(member => {
-                const reg = registrations.find(r => r.mealType === meal.id && r.memberId === member.id);
-                const status = (reg && reg.status !== null && reg.status !== undefined && reg.status !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
-                    ? reg.status
+                const reg = registrations.find(r => Number(r.mealType) === Number(meal.id) && Number(r.memberId) === Number(member.id));
+                const status = (reg && reg.status !== null && reg.status !== undefined && Number(reg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+                    ? Number(reg.status)
                     : CONFIG.MEAL_STATUS.ON_TIME.id;
 
                 results.push({
@@ -136,23 +136,27 @@ const AdminService = {
 
         // Tìm đăng ký hiện tại
         const existingIndex = allRegistrations.findIndex(r =>
-            r.memberId === Number(memberId) &&
+            Number(r.memberId) === Number(memberId) &&
             r.mealDate === dateStr &&
-            r.mealType === Number(mealType)
+            Number(r.mealType) === Number(mealType)
         );
 
         let oldStatus = null;
+        let updatedRegRecord = null;
 
         if (existingIndex >= 0) {
             oldStatus = allRegistrations[existingIndex].status;
+            allRegistrations[existingIndex].memberId = Number(memberId);
+            allRegistrations[existingIndex].mealType = Number(mealType);
             allRegistrations[existingIndex].status = Number(newStatus);
             allRegistrations[existingIndex].registeredAt = nowIso;
             allRegistrations[existingIndex].lateReason = cleanReason;
+            updatedRegRecord = allRegistrations[existingIndex];
         } else {
             const newRegId = allRegistrations.length > 0 ?
-                Math.max(...allRegistrations.map(r => r.id || 0)) + 1 : 1;
+                Math.max(...allRegistrations.map(r => Number(r.id) || 0)) + 1 : 1;
 
-            allRegistrations.push({
+            updatedRegRecord = {
                 id: newRegId,
                 memberId: Number(memberId),
                 mealDate: dateStr,
@@ -160,12 +164,13 @@ const AdminService = {
                 status: Number(newStatus),
                 registeredAt: nowIso,
                 lateReason: cleanReason
-            });
+            };
+            allRegistrations.push(updatedRegRecord);
         }
 
         // Ghi nhận Lịch sử thay đổi (Audit Log)
         const newHistoryId = allHistories.length > 0 ?
-            Math.max(...allHistories.map(h => h.id || 0)) + 1 : 1;
+            Math.max(...allHistories.map(h => Number(h.id) || 0)) + 1 : 1;
 
         allHistories.push({
             id: newHistoryId,
@@ -180,8 +185,11 @@ const AdminService = {
             reason: cleanReason
         });
 
-        // Lưu vào LocalStorage
-        DB.saveRegistrations(allRegistrations);
+        // Lưu cục bộ và chỉ đẩy bản ghi đăng ký vừa sửa lên Cloud
+        DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
+        if (updatedRegRecord) {
+            DB.saveRegistrationItemsToCloud([updatedRegRecord]);
+        }
         DB.saveHistories(allHistories);
 
         return {
@@ -228,17 +236,17 @@ const AdminService = {
         ];
 
         return mealTypes.map(meal => {
-            const mealRegistrations = registrations.filter(r => r.mealType === meal.id);
+            const mealRegistrations = registrations.filter(r => Number(r.mealType) === Number(meal.id));
 
             // Số người chủ động báo Ăn sau và Không ăn
             const afterMealCount = activeMembers.filter(m => {
-                const reg = mealRegistrations.find(r => r.memberId === m.id);
-                return reg && reg.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+                const reg = mealRegistrations.find(r => Number(r.memberId) === Number(m.id));
+                return reg && Number(reg.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
             }).length;
 
             const noMealCount = activeMembers.filter(m => {
-                const reg = mealRegistrations.find(r => r.memberId === m.id);
-                return reg && reg.status === CONFIG.MEAL_STATUS.NO_MEAL.id;
+                const reg = mealRegistrations.find(r => Number(r.memberId) === Number(m.id));
+                return reg && Number(reg.status) === CONFIG.MEAL_STATUS.NO_MEAL.id;
             }).length;
 
             // Tất cả thành viên còn lại mặc định là Ăn đúng giờ
@@ -279,18 +287,19 @@ const AdminService = {
         const activeMembers = DB.getMembers().filter(m => m.isActive);
         const registrations = DB.getRegistrations().filter(r => 
             r.mealDate === dateStr && 
-            r.mealType === Number(mealTypeId)
+            Number(r.mealType) === Number(mealTypeId)
         );
 
         return activeMembers.filter(m => {
-            const reg = registrations.find(r => r.memberId === m.id);
-            return reg && (reg.status === CONFIG.MEAL_STATUS.NO_MEAL.id || reg.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
+            const reg = registrations.find(r => Number(r.memberId) === Number(m.id));
+            return reg && (Number(reg.status) === CONFIG.MEAL_STATUS.NO_MEAL.id || Number(reg.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
         }).map(m => {
-            const reg = registrations.find(r => r.memberId === m.id);
+            const reg = registrations.find(r => Number(r.memberId) === Number(m.id));
+            const st = reg ? Number(reg.status) : CONFIG.MEAL_STATUS.ON_TIME.id;
             return {
                 ...m,
-                mealStatus: reg ? reg.status : CONFIG.MEAL_STATUS.ON_TIME.id,
-                statusInfo: reg ? getMealStatusInfo(reg.status) : CONFIG.MEAL_STATUS.ON_TIME
+                mealStatus: st,
+                statusInfo: reg ? getMealStatusInfo(st) : CONFIG.MEAL_STATUS.ON_TIME
             };
         });
     },
@@ -305,11 +314,11 @@ const AdminService = {
         const mealInfo = getMealTypeInfo(Number(mealTypeId));
         const activeMembers = DB.getMembers().filter(m => m.isActive);
         const dateFormatted = TimeSimulator.formatDateTimeDisplay(new Date(dateStr + "T00:00:00")).split(" ")[0];
-        const registrations = DB.getRegistrations().filter(r => r.mealDate === dateStr && r.mealType === Number(mealTypeId));
+        const registrations = DB.getRegistrations().filter(r => r.mealDate === dateStr && Number(r.mealType) === Number(mealTypeId));
 
         const buildRoleSection = (roleLabel, icon, list) => {
-            const afterList = list.filter(m => registrations.some(r => r.memberId === m.id && r.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id));
-            const noList = list.filter(m => registrations.some(r => r.memberId === m.id && r.status === CONFIG.MEAL_STATUS.NO_MEAL.id));
+            const afterList = list.filter(m => registrations.some(r => Number(r.memberId) === Number(m.id) && Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id));
+            const noList = list.filter(m => registrations.some(r => Number(r.memberId) === Number(m.id) && Number(r.status) === CONFIG.MEAL_STATUS.NO_MEAL.id));
             const onTime = Math.max(0, list.length - afterList.length - noList.length);
             const eating = onTime + afterList.length;
 

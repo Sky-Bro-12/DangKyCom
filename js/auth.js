@@ -30,7 +30,7 @@ const AuthService = {
         // Nếu là thành viên, kiểm tra thành viên còn hoạt động không và đồng bộ vai trò
         let resolvedRole = normalizeMemberRole(user.role);
         if (user.memberId) {
-            const member = DB.getMembers().find(m => m.id === user.memberId);
+            const member = DB.getMembers().find(m => Number(m.id) === Number(user.memberId));
             if (!member || !member.isActive) {
                 return {
                     success: false,
@@ -71,11 +71,18 @@ const AuthService = {
         return DB.get(CONFIG.STORAGE_KEYS.CURRENT_USER, null);
     },
 
-    // Lấy thông tin thành viên liên kết với người dùng hiện tại
+    // Lấy thông tin thành viên liên kết với người dùng hiện tại (luôn đối chiếu lại user mới nhất để tránh lệch memberId)
     getCurrentMember() {
         const user = this.getCurrentUser();
-        if (!user || !user.memberId) return null;
-        return DB.getMembers().find(m => m.id === user.memberId && m.isActive) || null;
+        if (!user) return null;
+        const users = DB.getUsers();
+        const latestUser = users.find(u =>
+            (user.id && u.id === user.id) ||
+            (user.userName && u.userName.toLowerCase() === String(user.userName).toLowerCase())
+        );
+        const resolvedMemberId = latestUser ? latestUser.memberId : user.memberId;
+        if (!resolvedMemberId) return null;
+        return DB.getMembers().find(m => Number(m.id) === Number(resolvedMemberId) && m.isActive) || null;
     },
 
     // Kiểm tra đã đăng nhập chưa

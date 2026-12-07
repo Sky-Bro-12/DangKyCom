@@ -12,6 +12,7 @@ const DB = {
     unsubscribers: [],
     syncedCollections: new Set(),
     isMutatingCloud: false,
+    PENDING_REGS_KEY: "meal_app_pending_registrations",
 
     // ==========================================
     // 1. TẦNG BỘ NHỚ ĐỆM CỤC BỘ (LOCAL CACHE)
@@ -130,6 +131,15 @@ const DB = {
             // Bắt đầu lắng nghe dữ liệu thời gian thực (Realtime listeners)
             this.startRealtimeSync();
 
+            // Đẩy nốt các đăng ký cơm đang chờ đồng bộ (nếu có) và tự động thử lại khi có mạng
+            this.flushPendingRegistrationsToCloud();
+            if (typeof window !== "undefined" && !this._onlineListenerBound) {
+                this._onlineListenerBound = true;
+                window.addEventListener("online", () => {
+                    this.flushPendingRegistrationsToCloud();
+                });
+            }
+
         } catch (error) {
             console.error("Lỗi khởi tạo Firebase:", error);
             this.isCloudReady = false;
@@ -182,8 +192,14 @@ const DB = {
                     cloudData.push(doc.data());
                 });
 
+                // Nếu là registrations và vẫn còn bản ghi cục bộ đang chờ đồng bộ, giữ lại giá trị mới nhất cục bộ để không bị ghi đè ngược
+                let finalData = cloudData;
+                if (col.name === "registrations") {
+                    finalData = this.mergePendingRegistrations(cloudData);
+                }
+
                 // Lưu vào cache
-                this.set(col.key, cloudData);
+                this.set(col.key, finalData);
 
                 // Bắn sự kiện để giao diện cập nhật ngay lập tức nếu người dùng đang xem
                 window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: col.name } }));
@@ -199,35 +215,155 @@ const DB = {
         });
     },
 
-    // Đẩy dữ liệu một collection lên Firestore
+    // Đẩy dữ liệu một collection lên Firestore (tự động chia batch <= 450 bản ghi để không vượt giới hạn 500 của Firestore)
     async pushCollectionToCloud(collectionName, items) {
-        if (!this.firestore || !this.isCloudReady) return;
+        if (!this.firestore || !this.isCloudReady) return { ok: false, reason: "cloud_not_ready" };
+        if (!Array.isArray(items) || items.length === 0) return { ok: true, count: 0 };
 
         try {
-            const batch = this.firestore.batch();
             const colRef = this.firestore.collection(collectionName);
+            const CHUNK_SIZE = 450;
+
+            for (let i = 0; i < items.length; i += CHUNK_SIZE) {
+                const chunk = items.slice(i, i + CHUNK_SIZE);
+                const batch = this.firestore.batch();
+
+                chunk.forEach(item => {
+                    let docId;
+                    if (collectionName === "registrations") {
+                        docId = `${item.mealDate}_${Number(item.memberId)}_${Number(item.mealType)}`;
+                    } else if (collectionName === "users") {
+                        docId = item.id ? String(item.id) : (item.userName || String(Math.random()));
+                    } else if (collectionName === "members") {
+                        docId = `member_${item.id}`;
+                    } else {
+                        docId = item.id ? String(item.id) : String(Math.random());
+                    }
+
+                    const docRef = colRef.doc(docId);
+                    batch.set(docRef, item, { merge: true });
+                });
+
+                await batch.commit();
+            }
+
+            console.log(`☁️ Đã đồng bộ [${collectionName}] lên Firestore (${items.length} bản ghi).`);
+            return { ok: true, count: items.length };
+        } catch (e) {
+            console.error(`Lỗi khi đẩy ${collectionName} lên Firestore:`, e);
+            return { ok: false, error: e };
+        }
+    },
+
+    // Lấy hàng đợi các bản ghi đăng ký cơm chưa kịp đồng bộ lên máy chủ Cloud
+    getPendingRegistrations() {
+        return this.get(this.PENDING_REGS_KEY, []);
+    },
+
+    getRegistrationDocKey(item) {
+        return `${item.mealDate}_${Number(item.memberId)}_${Number(item.mealType)}`;
+    },
+
+    mergePendingRegistrations(cloudRegs) {
+        const pending = this.getPendingRegistrations();
+        if (!pending || pending.length === 0) return cloudRegs;
+
+        const map = new Map();
+        cloudRegs.forEach(r => {
+            map.set(this.getRegistrationDocKey(r), r);
+        });
+        pending.forEach(p => {
+            map.set(this.getRegistrationDocKey(p), p);
+        });
+        return Array.from(map.values());
+    },
+
+    queuePendingRegistrations(items) {
+        if (!Array.isArray(items) || items.length === 0) return;
+        const current = this.getPendingRegistrations();
+        const map = new Map();
+        current.forEach(item => map.set(this.getRegistrationDocKey(item), item));
+        items.forEach(item => map.set(this.getRegistrationDocKey(item), item));
+        this.set(this.PENDING_REGS_KEY, Array.from(map.values()));
+    },
+
+    clearPendingRegistrations(items) {
+        if (!Array.isArray(items) || items.length === 0) return;
+        const keysToRemove = new Set(items.map(i => this.getRegistrationDocKey(i)));
+        const remaining = this.getPendingRegistrations().filter(i => !keysToRemove.has(this.getRegistrationDocKey(i)));
+        this.set(this.PENDING_REGS_KEY, remaining);
+    },
+
+    // Chờ máy chủ Firestore xác nhận đã ghi thành công (tránh trường hợp mới lưu ở IndexedDB cục bộ)
+    async waitForCloudServerAck(timeoutMs = 7000) {
+        if (!this.firestore || typeof this.firestore.waitForPendingWrites !== "function") {
+            return true;
+        }
+        return Promise.race([
+            this.firestore.waitForPendingWrites().then(() => true),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("CLOUD_SYNC_TIMEOUT")), timeoutMs))
+        ]);
+    },
+
+    // Chỉ đẩy đúng các bản ghi đăng ký cơm vừa thay đổi (1-3 bản ghi) lên Cloud Firestore
+    async saveRegistrationItemsToCloud(items) {
+        if (!Array.isArray(items) || items.length === 0) {
+            return { synced: true };
+        }
+
+        // Luôn đưa vào hàng đợi an toàn trước khi gửi
+        this.queuePendingRegistrations(items);
+
+        if (!this.firestore || !this.isCloudReady) {
+            return { synced: false, reason: "cloud_not_ready" };
+        }
+
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            return { synced: false, reason: "offline" };
+        }
+
+        try {
+            const colRef = this.firestore.collection("registrations");
+            const batch = this.firestore.batch();
 
             items.forEach(item => {
-                // Xác định Document ID tối ưu
-                let docId;
-                if (collectionName === "registrations") {
-                    docId = `${item.mealDate}_${item.memberId}_${item.mealType}`;
-                } else if (collectionName === "users") {
-                    docId = item.id ? String(item.id) : (item.userName || String(Math.random()));
-                } else if (collectionName === "members") {
-                    docId = `member_${item.id}`;
-                } else {
-                    docId = item.id ? String(item.id) : String(Math.random());
-                }
-
-                const docRef = colRef.doc(docId);
-                batch.set(docRef, item, { merge: true });
+                const normalized = {
+                    ...item,
+                    memberId: Number(item.memberId),
+                    mealType: Number(item.mealType),
+                    status: Number(item.status)
+                };
+                const docId = this.getRegistrationDocKey(normalized);
+                batch.set(colRef.doc(docId), normalized, { merge: true });
             });
 
             await batch.commit();
-            console.log(`☁️ Đã đồng bộ [${collectionName}] lên Firestore (${items.length} bản ghi).`);
+            await this.waitForCloudServerAck(7000);
+
+            this.clearPendingRegistrations(items);
+            console.log(`☁️ Đã đồng bộ lên máy chủ Firestore (${items.length} suất đăng ký).`);
+            return { synced: true };
         } catch (e) {
-            console.error(`Lỗi khi đẩy ${collectionName} lên Firestore:`, e);
+            console.warn("Chưa thể xác nhận đồng bộ đăng ký cơm lên máy chủ Firestore:", e);
+            return { synced: false, reason: e.message || "sync_error", error: e };
+        }
+    },
+
+    async flushPendingRegistrationsToCloud() {
+        if (!this.firestore || !this.isCloudReady) return;
+        const pending = this.getPendingRegistrations();
+        if (!pending || pending.length === 0) return;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+
+        try {
+            const CHUNK_SIZE = 450;
+            for (let i = 0; i < pending.length; i += CHUNK_SIZE) {
+                const chunk = pending.slice(i, i + CHUNK_SIZE);
+                const res = await this.saveRegistrationItemsToCloud(chunk);
+                if (!res.synced) break;
+            }
+        } catch (e) {
+            console.warn("Lỗi khi đồng bộ lại hàng đợi đăng ký cơm:", e);
         }
     },
 

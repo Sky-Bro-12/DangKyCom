@@ -7,7 +7,7 @@ const MealService = {
     getMemberRegistrationsForDate(memberId, dateStr) {
         const registrations = DB.getRegistrations();
         return registrations.filter(r =>
-            r.memberId === Number(memberId) &&
+            Number(r.memberId) === Number(memberId) &&
             r.mealDate === dateStr
         );
     },
@@ -133,11 +133,10 @@ const MealService = {
         return reminders;
     },
 
-    // Lưu đăng ký cơm cho thành viên
-    saveRegistrations(memberId, dateStr, selections) {
-        // selections: [{ mealType: 0, status: 0 }, ...]
+    // Chuẩn bị và lưu đăng ký vào bộ nhớ cục bộ, trả về danh sách các bản ghi vừa thay đổi để đẩy lên Cloud
+    prepareAndSaveLocalRegistrations(memberId, dateStr, selections) {
         if (!memberId) {
-            return { success: false, errors: ["Thông tin thành viên không hợp lệ!"] };
+            return { success: false, errors: ["Thông tin thành viên không hợp lệ!"], changedItems: [] };
         }
 
         const todayStr = TimeSimulator.getTodayString();
@@ -145,16 +144,17 @@ const MealService = {
         const todayDate = new Date(todayStr + "T00:00:00");
 
         if (selectedDate < todayDate) {
-            return { success: false, errors: ["Không thể đăng ký cho ngày đã qua!"] };
+            return { success: false, errors: ["Không thể đăng ký cho ngày đã qua!"], changedItems: [] };
         }
 
         const validSelections = selections.filter(s => s.status !== null && s.status !== undefined);
         if (validSelections.length === 0) {
-            return { success: false, errors: ["Vui lòng chọn trạng thái cho ít nhất một bữa ăn!"] };
+            return { success: false, errors: ["Vui lòng chọn trạng thái cho ít nhất một bữa ăn!"], changedItems: [] };
         }
 
         const errors = [];
         const allRegistrations = DB.getRegistrations();
+        const changedItems = [];
         let savedCount = 0;
         const nowIso = TimeSimulator.now().toISOString();
 
@@ -167,21 +167,24 @@ const MealService = {
 
             // Tìm bản ghi hiện có
             const existingIndex = allRegistrations.findIndex(r =>
-                r.memberId === Number(memberId) &&
+                Number(r.memberId) === Number(memberId) &&
                 r.mealDate === dateStr &&
-                r.mealType === Number(selection.mealType)
+                Number(r.mealType) === Number(selection.mealType)
             );
 
             if (existingIndex >= 0) {
                 // Cập nhật
+                allRegistrations[existingIndex].memberId = Number(memberId);
+                allRegistrations[existingIndex].mealType = Number(selection.mealType);
                 allRegistrations[existingIndex].status = Number(selection.status);
                 allRegistrations[existingIndex].registeredAt = nowIso;
+                changedItems.push(allRegistrations[existingIndex]);
             } else {
                 // Tạo mới
                 const newId = allRegistrations.length > 0 ?
-                    Math.max(...allRegistrations.map(r => r.id || 0)) + 1 : 1;
+                    Math.max(...allRegistrations.map(r => Number(r.id) || 0)) + 1 : 1;
 
-                allRegistrations.push({
+                const newRecord = {
                     id: newId,
                     memberId: Number(memberId),
                     mealDate: dateStr,
@@ -189,20 +192,53 @@ const MealService = {
                     status: Number(selection.status),
                     registeredAt: nowIso,
                     lateReason: null
-                });
+                };
+                allRegistrations.push(newRecord);
+                changedItems.push(newRecord);
             }
             savedCount++;
         });
 
         if (savedCount > 0) {
-            DB.saveRegistrations(allRegistrations);
+            // Lưu ngay vào cache cục bộ
+            DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
         }
 
         return {
             success: errors.length === 0,
             savedCount,
+            changedItems,
             errors
         };
+    },
+
+    // Lưu đăng ký cơm cho thành viên và chờ xác nhận đồng bộ lên Cloud Firestore
+    async saveRegistrationsAsync(memberId, dateStr, selections) {
+        const localRes = this.prepareAndSaveLocalRegistrations(memberId, dateStr, selections);
+        if (localRes.changedItems.length === 0) {
+            return { ...localRes, syncedToCloud: false };
+        }
+
+        if (!DB.isCloudReady) {
+            DB.queuePendingRegistrations(localRes.changedItems);
+            return { ...localRes, syncedToCloud: false };
+        }
+
+        const cloudRes = await DB.saveRegistrationItemsToCloud(localRes.changedItems);
+        return {
+            ...localRes,
+            syncedToCloud: !!cloudRes.synced,
+            cloudReason: cloudRes.reason || null
+        };
+    },
+
+    // Giữ bản đồng bộ tương thích ngược (chỉ đẩy đúng các bản ghi vừa thay đổi lên Cloud)
+    saveRegistrations(memberId, dateStr, selections) {
+        const localRes = this.prepareAndSaveLocalRegistrations(memberId, dateStr, selections);
+        if (localRes.changedItems.length > 0) {
+            DB.saveRegistrationItemsToCloud(localRes.changedItems);
+        }
+        return localRes;
     },
 
     // Lấy lịch sử đăng ký của thành viên
