@@ -343,10 +343,18 @@
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Chọn ngày đăng ký:</label>
                             <input type="date" id="mealRegisterDate" class="form-control"
+                                oninput="App.handleDateChange(this.value)"
                                 onchange="App.handleDateChange(this.value)">
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <!-- Hiển thị ngày đang chọn cho danh sách bữa ăn bên dưới -->
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <span id="mealRegisterDateLabel" class="badge bg-success bg-opacity-10 text-success border border-success fs-6 px-3 py-2">
+                    <!-- Render động bởi app.js -->
+                </span>
             </div>
 
             <!-- 3 Khung bữa ăn trong ngày -->

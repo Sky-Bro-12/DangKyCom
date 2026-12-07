@@ -328,8 +328,23 @@ const App = {
 
         this.activeMealDate = dateStr || TimeSimulator.getTodayString();
         const dateInput = document.getElementById("mealRegisterDate");
-        dateInput.value = this.activeMealDate;
-        dateInput.min = TimeSimulator.getTodayString(); // Không cho chọn ngày quá khứ
+        if (dateInput) {
+            dateInput.value = this.activeMealDate;
+            dateInput.min = TimeSimulator.getTodayString(); // Không cho chọn ngày quá khứ
+        }
+
+        const dateLabelEl = document.getElementById("mealRegisterDateLabel");
+        if (dateLabelEl) {
+            try {
+                const parts = this.activeMealDate.split("-");
+                const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+                const days = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+                const todayTag = this.activeMealDate === TimeSimulator.getTodayString() ? " (Hôm nay)" : "";
+                dateLabelEl.textContent = `📅 Đang hiển thị bữa ăn ngày: ${days[d.getDay()]}, ${parts[2]}/${parts[1]}/${parts[0]}${todayTag}`;
+            } catch (e) {
+                dateLabelEl.textContent = `📅 Đang hiển thị bữa ăn ngày: ${this.activeMealDate}`;
+            }
+        }
 
         document.getElementById("memberDisplayName").textContent = member.fullName;
 
@@ -387,19 +402,19 @@ const App = {
 
             const isExpired = check.isExpired;
             const statusBadge = isExpired
-                ? `<span class="badge bg-danger">Đã khóa (${meal.deadline})</span>`
-                : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}">⏳</span>`;
+                ? `<span class="badge bg-danger">🔒 Đã khóa (${meal.deadline})</span>`
+                : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}">Khóa ${meal.deadline}</span>`;
 
             const cardHtml = `
                 <div class="col-md-4 mb-3">
                     <div class="card h-100 ${meal.cardBorder}">
-                        <div class="card-header ${meal.badgeClass} text-white d-flex justify-content-between align-items-center">
+                        <div class="card-header ${meal.badgeClass} text-white d-flex justify-content-between align-items-center flex-wrap gap-1">
                             <span>${meal.name.toUpperCase()} - ${meal.mealTime}</span>
-                            ${statusBadge}
+                            <div>${statusBadge}</div>
                         </div>
                         <div class="card-body">
                             <p class="text-muted small mb-3">
-                                ⏱️ Khóa đổi trạng thái lúc: <strong>${meal.deadline}</strong>
+                                ⏱️ ${isExpired ? "Đã khóa đổi trạng thái lúc:" : "Khóa đổi trạng thái lúc:"} <strong>${meal.deadline}</strong>
                             </p>
 
                             <div class="form-check p-0">
@@ -443,6 +458,8 @@ this.updateLiveCountdowns();
     },
 
 handleDateChange(newDate) {
+    if (!newDate || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
+    if (newDate === this.activeMealDate) return;
     this.activeMealDate = newDate;
     this.renderMealRegister(newDate);
 },
@@ -1443,19 +1460,21 @@ startCountdownTimer() {
 updateLiveCountdowns() {
     const now = TimeSimulator.now();
 
-    // 1. Cập nhật các badge countdown trên card bữa ăn nếu đang ở màn hình đăng ký
+    // 1. Cập nhật các badge countdown trên card bữa ăn theo đúng ngày đang chọn
+    let needsLockRefresh = false;
     document.querySelectorAll(".meal-countdown").forEach(badge => {
         const mealId = Number(badge.getAttribute("data-meal-id"));
+        const targetDateStr = badge.getAttribute("data-meal-date") || this.activeMealDate || TimeSimulator.getTodayString();
         const mealInfo = getMealTypeInfo(mealId);
-        const todayStr = TimeSimulator.getTodayString();
-        const todayDate = new Date(todayStr + "T00:00:00");
-        const deadlineDate = new Date(todayDate);
+        const targetDate = new Date(targetDateStr + "T00:00:00");
+        const deadlineDate = new Date(targetDate);
         deadlineDate.setHours(mealInfo.deadlineHour, mealInfo.deadlineMinute, 0, 0);
 
         const diffMs = deadlineDate - now;
         if (diffMs <= 0) {
-            badge.className = "badge bg-danger ms-2 meal-countdown";
+            badge.className = "badge bg-danger ms-1 meal-countdown";
             badge.textContent = `🔒 Đã khóa (${mealInfo.deadline})`;
+            needsLockRefresh = true;
         } else {
             const totalSeconds = Math.floor(diffMs / 1000);
             const minutes = Math.floor(totalSeconds / 60);
@@ -1463,19 +1482,30 @@ updateLiveCountdowns() {
             const padSec = String(seconds).padStart(2, "0");
 
             if (minutes < 30) {
-                badge.className = "badge bg-danger text-white ms-2 meal-countdown";
-                badge.textContent = `⏳ Khóa trong: ${minutes}:${padSec}`;
+                badge.className = "badge bg-danger text-white ms-1 meal-countdown";
+                badge.textContent = `⏳ Khóa ${mealInfo.deadline} (còn ${minutes}:${padSec})`;
             } else if (minutes < 60) {
-                badge.className = "badge bg-warning text-dark ms-2 meal-countdown";
-                badge.textContent = `⏳ Còn ${minutes} phút`;
+                badge.className = "badge bg-warning text-dark ms-1 meal-countdown";
+                badge.textContent = `⏳ Khóa ${mealInfo.deadline} (còn ${minutes} phút)`;
             } else {
                 const hours = Math.floor(minutes / 60);
                 const remMins = minutes % 60;
-                badge.className = "badge bg-info text-dark ms-2 meal-countdown";
-                badge.textContent = `⏳ Còn ${hours}h ${remMins}m`;
+                if (hours >= 24) {
+                    const days = Math.floor(hours / 24);
+                    const remHours = hours % 24;
+                    badge.className = "badge bg-info text-dark ms-1 meal-countdown";
+                    badge.textContent = `Khóa ${mealInfo.deadline} (còn ${days} ngày ${remHours}h)`;
+                } else {
+                    badge.className = "badge bg-info text-dark ms-1 meal-countdown";
+                    badge.textContent = `Khóa ${mealInfo.deadline} (còn ${hours}h ${remMins}m)`;
+                }
             }
         }
     });
+
+    if (needsLockRefresh && this.currentView === "meal-register") {
+        this.renderMealRegister(this.activeMealDate);
+    }
 
     // 2. Kiểm tra nhắc nhở trình duyệt nếu là Member
     if (AuthService.isMember()) {
