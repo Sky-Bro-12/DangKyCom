@@ -3,12 +3,12 @@ name: Tự Động Nhắc Nhở Đăng Ký Cơm
 on:
   schedule:
     # Giờ UTC (Việt Nam là UTC+7)
-    # 03:15 sáng VN (UTC 20:15 hôm trước) - Trước giờ chốt bữa sáng 03:30
-    - cron: '15 20 * * *'
-    # 07:45 sáng VN (UTC 00:45) - 15 phút trước giờ chốt bữa trưa 08:00 (Từ thứ 2 đến thứ 7)
-    - cron: '45 0 * * 1-6'
-    # 13:45 chiều VN (UTC 06:45) - 15 phút trước giờ chốt bữa chiều 14:00 (Từ thứ 2 đến thứ 7)
-    - cron: '45 6 * * 1-6'
+    # 04:15 sáng VN (UTC 21:15 hôm trước) - Trước giờ chốt bữa sáng 04:30
+    - cron: '15 21 * * *'
+    # 08:45 sáng VN (UTC 01:45) - 15 phút trước giờ chốt bữa trưa 09:00 (Từ thứ 2 đến thứ 7)
+    - cron: '45 1 * * 1-6'
+    # 14:45 chiều VN (UTC 07:45) - 15 phút trước giờ chốt bữa chiều 15:00 (Từ thứ 2 đến thứ 7)
+    - cron: '45 7 * * 1-6'
   workflow_dispatch:
     inputs:
       meal:

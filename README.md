@@ -8,13 +8,13 @@
 
 ## 🌟 Tính Năng Nổi Bật
 
-- **Đăng ký cơm 3 bữa:** Sáng (chốt 03:30), Trưa (chốt 08:00), Chiều (chốt 14:00).
+- **Đăng ký cơm 3 bữa:** Sáng (chốt 04:30), Trưa (chốt 09:00), Chiều (chốt 15:00).
 - **Hệ thống Nhắc nhở Đa kênh thông minh:**
   - **Đếm ngược thời gian thực:** Đồng hồ đếm ngược từng giây trước giờ khóa và cảnh báo khẩn cấp khi còn < 30 phút.
   - **Thông báo đẩy trình duyệt (Web Notification):** Tự động phát âm thanh chuông báo và gửi popup nhắc nhở trên máy tính / điện thoại.
   - **Trung tâm nhắc nhở Quản trị viên:** Tra cứu ngay lập tức ai chưa đăng ký của từng bữa, 1 cú click để sao chép danh sách đẹp mắt gửi vào nhóm chat Zalo.
   - **Tự động mở nhóm Zalo / Webhook:** Tích hợp gửi thẳng tin nhắn thông báo vào nhóm chat Zalo của đơn vị.
-  - **GitHub Actions Cron Scheduler:** Tự động chạy ngầm gửi tin nhắn trước giờ chốt (03:15, 07:45, 13:45).
+  - **GitHub Actions Cron Scheduler:** Tự động chạy ngầm gửi tin nhắn trước giờ chốt (04:15, 08:45, 14:45).
 - **Mã QR Vĩnh Viễn & Thống kê Công Khai:**
   - **Quét xem ngay không cần đăng nhập:** Người ngoài, nhân viên nhà bếp, khách chỉ cần quét mã QR bằng camera điện thoại hoặc Zalo là thấy ngay bảng thống kê số lượng suất ăn mỗi bữa (Sáng, Trưa, Chiều) và danh sách chi tiết người ăn.
   - **Liên kết cố định vĩnh viễn:** `https://sky-bro-12.github.io/DangKyCom/#public-stats`.

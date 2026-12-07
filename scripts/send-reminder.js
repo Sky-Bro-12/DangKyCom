@@ -7,22 +7,22 @@
 const https = require("https");
 const url = require("url");
 
-// Cấu hình các bữa ăn và hạn chốt
+// Cấu hình các bữa ăn và hạn chốt (khóa trước 2 tiếng)
 const MEALS = {
     breakfast: {
         name: "Bữa sáng",
         mealTime: "06:30",
-        deadline: "03:30"
+        deadline: "04:30"
     },
     lunch: {
         name: "Bữa trưa",
         mealTime: "11:00",
-        deadline: "08:00"
+        deadline: "09:00"
     },
     dinner: {
         name: "Bữa chiều",
         mealTime: "17:00",
-        deadline: "14:00"
+        deadline: "15:00"
     }
 };
 
@@ -41,9 +41,9 @@ function getTargetMeal() {
     const utcHours = now.getUTCHours();
     const vnHours = (utcHours + 7) % 24;
 
-    if (vnHours >= 0 && vnHours < 4) {
+    if (vnHours >= 0 && vnHours < 5) {
         return MEALS.breakfast;
-    } else if (vnHours >= 4 && vnHours < 9) {
+    } else if (vnHours >= 5 && vnHours < 10) {
         return MEALS.lunch;
     } else {
         return MEALS.dinner;
