@@ -144,12 +144,15 @@ const AdminService = {
         let oldStatus = null;
         let updatedRegRecord = null;
 
+        const registeredByName = actorName || "Quản Trị Viên";
         if (existingIndex >= 0) {
             oldStatus = allRegistrations[existingIndex].status;
             allRegistrations[existingIndex].memberId = Number(memberId);
             allRegistrations[existingIndex].mealType = Number(mealType);
             allRegistrations[existingIndex].status = Number(newStatus);
             allRegistrations[existingIndex].registeredAt = nowIso;
+            allRegistrations[existingIndex].registeredBy = registeredByName;
+            allRegistrations[existingIndex].isOverride = true;
             allRegistrations[existingIndex].lateReason = cleanReason;
             updatedRegRecord = allRegistrations[existingIndex];
         } else {
@@ -163,6 +166,8 @@ const AdminService = {
                 mealType: Number(mealType),
                 status: Number(newStatus),
                 registeredAt: nowIso,
+                registeredBy: registeredByName,
+                isOverride: true,
                 lateReason: cleanReason
             };
             allRegistrations.push(updatedRegRecord);

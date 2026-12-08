@@ -181,6 +181,7 @@ const MealService = {
                 Number(r.mealType) === Number(selection.mealType)
             );
 
+            const selfMemberName = targetMember ? targetMember.fullName : "Thành viên";
             const nextStatus = Number(selection.status);
             if (existingIndex >= 0) {
                 const prevStatus = Number(allRegistrations[existingIndex].status);
@@ -189,6 +190,8 @@ const MealService = {
                     allRegistrations[existingIndex].mealType = Number(selection.mealType);
                     allRegistrations[existingIndex].status = nextStatus;
                     allRegistrations[existingIndex].registeredAt = nowIso;
+                    allRegistrations[existingIndex].registeredBy = selfMemberName;
+                    allRegistrations[existingIndex].isOverride = false;
                     changedItems.push(allRegistrations[existingIndex]);
                 }
             } else if (nextStatus !== CONFIG.MEAL_STATUS.ON_TIME.id) {
@@ -203,6 +206,8 @@ const MealService = {
                     mealType: Number(selection.mealType),
                     status: nextStatus,
                     registeredAt: nowIso,
+                    registeredBy: selfMemberName,
+                    isOverride: false,
                     lateReason: null
                 };
                 allRegistrations.push(newRecord);
@@ -255,9 +260,13 @@ const MealService = {
 
     // Lấy lịch sử đăng ký của thành viên
     getMemberHistory(memberId, dateFilter = null) {
-        const registrations = DB.getRegistrations().filter(r => r.memberId === Number(memberId));
+        const numericMemberId = Number(memberId);
+        const registrations = DB.getRegistrations().filter(r => Number(r.memberId) === numericMemberId);
         const members = DB.getMembers();
-        const member = members.find(m => m.id === Number(memberId));
+        const member = members.find(m => Number(m.id) === numericMemberId);
+        const overrideHistories = DB.getHistories()
+            .filter(h => Number(h.memberId) === numericMemberId && h.actionType === "OVERRIDE")
+            .sort((a, b) => String(b.actionAt || "").localeCompare(String(a.actionAt || "")));
 
         let filtered = registrations;
         if (dateFilter) {
@@ -272,11 +281,36 @@ const MealService = {
             return a.mealType - b.mealType;
         });
 
-        return filtered.map(r => ({
-            ...r,
-            memberName: member ? member.fullName : "Thành viên",
-            mealInfo: getMealTypeInfo(r.mealType),
-            statusInfo: getMealStatusInfo(r.status)
-        }));
+        const defaultMemberName = member ? member.fullName : "Thành viên";
+
+        return filtered.map(r => {
+            let registeredBy = r.registeredBy || "";
+            let isOverride = Boolean(r.isOverride);
+
+            if (!registeredBy) {
+                const matchedOverride = overrideHistories.find(
+                    h => h.mealDate === r.mealDate && Number(h.mealType) === Number(r.mealType)
+                );
+                if (matchedOverride) {
+                    registeredBy = matchedOverride.actorName || "Quản Trị Viên";
+                    isOverride = true;
+                } else if (r.lateReason) {
+                    registeredBy = "Quản Trị Viên";
+                    isOverride = true;
+                } else {
+                    registeredBy = defaultMemberName;
+                    isOverride = false;
+                }
+            }
+
+            return {
+                ...r,
+                memberName: defaultMemberName,
+                registeredBy,
+                isOverride,
+                mealInfo: getMealTypeInfo(r.mealType),
+                statusInfo: getMealStatusInfo(r.status)
+            };
+        });
     }
 };

@@ -637,6 +637,15 @@ async saveMealRegistration() {
 // ==========================================
 // 4. MÀN HÌNH LỊCH SỬ THÀNH VIÊN
 // ==========================================
+escapeHtml(value) {
+    return String(value == null ? "" : value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+},
+
 renderMealHistory() {
     const member = AuthService.getCurrentMember();
     if (!member) return;
@@ -650,7 +659,7 @@ renderMealHistory() {
 
     const tbody = document.getElementById("memberHistoryTableBody");
     if (histories.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="text-muted py-4">Chưa có lịch sử đăng ký nào.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="text-muted py-4">Chưa có lịch sử đăng ký nào.</td></tr>`;
         return;
     }
 
@@ -660,6 +669,12 @@ renderMealHistory() {
                 <td><strong>${TimeSimulator.formatDateTimeDisplay(new Date(item.mealDate + "T00:00:00")).split(" ")[0]}</strong></td>
                 <td><span class="badge ${item.mealInfo.badgeClass}">${item.mealInfo.name}</span></td>
                 <td><span class="badge ${item.statusInfo.badgeClass}">${item.statusInfo.name}</span></td>
+                <td>
+                    <span class="fw-medium">${this.escapeHtml(item.registeredBy || member.fullName || "Thành viên")}</span>
+                    ${item.isOverride
+                        ? `<span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle ms-1">Admin đăng ký thay</span>`
+                        : `<span class="badge bg-light text-secondary border ms-1">Tự đăng ký</span>`}
+                </td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(item.registeredAt) || "Tự động ghi nhận"}</td>
             </tr>
         `).join("");
