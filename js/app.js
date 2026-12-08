@@ -1014,7 +1014,8 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
     }
 
     if (roleFilter && roleFilter !== "all") {
-        items = items.filter(i => i.role === roleFilter);
+        const normalizedTarget = normalizeMemberRole(roleFilter);
+        items = items.filter(i => normalizeMemberRole(i.role) === normalizedTarget);
     }
 
     if (statusFilter === "eating") {
