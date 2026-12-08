@@ -344,7 +344,7 @@ const AdminService = {
         msg += `⏰ Hạn chốt đổi trạng thái: ${mealInfo.deadline}\n`;
         msg += `------------------------------------\n`;
         if (priestList.length > 0) {
-            msg += buildRoleSection("Cha", "⛪", priestList);
+            msg += buildRoleSection("Cha/Thầy", "⛪", priestList);
             msg += `------------------------------------\n`;
         }
         msg += buildRoleSection("Dự tu", "👤", memberList);
@@ -361,8 +361,8 @@ const AdminService = {
         const BOM = "\uFEFF";
         let csv = BOM + `BÁO CÁO THỐNG KÊ SUẤT ĂN NGÀY ${dateStr}\n\n`;
 
-        csv += `BẢNG 1: VAI TRÒ CHA\n`;
-        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Tổng suất ăn,Tổng số Cha\n";
+        csv += `BẢNG 1: VAI TRÒ CHA/THẦY\n`;
+        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Tổng suất ăn,Tổng số Cha/Thầy\n";
         priestStats.forEach(s => {
             csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.afterMealCount},${s.noMealCount},${s.totalEatingCount},${s.totalMembers}\n`;
         });

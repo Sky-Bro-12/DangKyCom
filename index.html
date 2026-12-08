@@ -194,11 +194,11 @@
                 </div>
             </div>
 
-            <!-- Bảng tổng hợp số lượng từng bữa - VAI TRÒ CHA (Hiển thị riêng phía trên) -->
+            <!-- Bảng tổng hợp số lượng từng bữa - VAI TRÒ CHA/THẦY (Hiển thị riêng phía trên) -->
             <div class="card shadow-sm mb-4 border-primary">
                 <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>⛪ THỐNG KÊ SUẤT ĂN - VAI TRÒ: CHA</span>
-                    <span class="badge bg-light text-primary fs-6" id="publicPriestTotalEatingBadge">0 suất ăn (Cha)</span>
+                    <span>⛪ THỐNG KÊ SUẤT ĂN - VAI TRÒ: CHA/THẦY</span>
+                    <span class="badge bg-light text-primary fs-6" id="publicPriestTotalEatingBadge">0 suất ăn (Cha/Thầy)</span>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -210,11 +210,67 @@
                                     <th class="text-success">Ăn đúng giờ</th>
                                     <th class="text-warning">Ăn sau</th>
                                     <th class="text-secondary">Không ăn</th>
-                                    <th class="table-primary text-primary fw-bold fs-6">TỔNG SUẤT NẤU (CHA)</th>
-                                    <th>Tổng số Cha</th>
+                                    <th class="table-primary text-primary fw-bold fs-6">TỔNG SUẤT NẤU (CHA/THẦY)</th>
+                                    <th>Tổng số Cha/Thầy</th>
                                 </tr>
                             </thead>
                             <tbody id="publicPriestStatsTableBody">
+                                <!-- Render động bởi app.js -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chi tiết danh sách thành viên đăng ký cơm dành riêng cho vai trò Cha/Thầy ở trang QR công khai -->
+            <div class="card shadow-sm mb-4 border-primary">
+                <div class="card-header bg-primary bg-opacity-10 text-primary fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span>⛪ CHI TIẾT DANH SÁCH CHA/THẦY ĐĂNG KÝ CƠM</span>
+                    <span class="badge bg-primary text-white" id="publicPriestMemberListCount">0 lượt</span>
+                </div>
+                <div class="card-body border-bottom bg-light">
+                    <div class="row g-2 align-items-center">
+                        <!-- Lọc theo bữa -->
+                        <div class="col-md-5">
+                            <div class="btn-group w-100" role="group" id="publicPriestMealFilterGroup">
+                                <button type="button" class="btn btn-outline-primary btn-sm active" onclick="App.filterPublicPriestMembersByMeal('all', this)">Tất cả bữa</button>
+                                <button type="button" class="btn btn-outline-primary btn-sm" onclick="App.filterPublicPriestMembersByMeal(0, this)">🌅 Sáng</button>
+                                <button type="button" class="btn btn-outline-primary btn-sm" onclick="App.filterPublicPriestMembersByMeal(1, this)">☀️ Trưa</button>
+                                <button type="button" class="btn btn-outline-primary btn-sm" onclick="App.filterPublicPriestMembersByMeal(2, this)">🌇 Chiều</button>
+                            </div>
+                        </div>
+                        <!-- Lọc theo trạng thái -->
+                        <div class="col-md-4">
+                            <select id="publicPriestStatusFilter" class="form-select form-select-sm" onchange="App.filterPublicPriestMembersList()">
+                                <option value="all">-- Tất cả trạng thái --</option>
+                                <option value="eating" selected>🍲 Chỉ người ăn (Đúng giờ + Ăn sau)</option>
+                                <option value="0">✅ Ăn đúng giờ</option>
+                                <option value="2">⏳ Ăn sau</option>
+                                <option value="1">❌ Không ăn</option>
+                            </select>
+                        </div>
+                        <!-- Tìm kiếm tên -->
+                        <div class="col-md-3">
+                            <input type="text" id="publicPriestMemberSearch" class="form-control form-control-sm"
+                                placeholder="🔍 Tìm tên Cha/Thầy..." oninput="App.filterPublicPriestMembersList()">
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive" style="max-height: 420px; overflow-y: auto;">
+                        <table class="table table-bordered table-hover text-center align-middle mb-0">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th style="width: 50px;">STT</th>
+                                    <th class="text-start">Họ và tên</th>
+                                    <th>Vai trò</th>
+                                    <th>Bữa ăn</th>
+                                    <th>Trạng thái</th>
+                                    <th>Thời điểm đăng ký</th>
+                                    <th class="text-start">Ghi chú / Ăn sau</th>
+                                </tr>
+                            </thead>
+                            <tbody id="publicPriestMembersTableBody">
                                 <!-- Render động bởi app.js -->
                             </tbody>
                         </table>
@@ -558,11 +614,11 @@
                     </div>
                 </div>
 
-                <!-- Bảng thống kê riêng cho vai trò CHA (Xuất hiện phía trên bảng Dự tu) -->
+                <!-- Bảng thống kê riêng cho vai trò CHA/THẦY (Xuất hiện phía trên bảng Dự tu) -->
                 <div class="card shadow-sm mb-4 border-primary">
                     <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>⛪ THỐNG KÊ SUẤT ĂN - VAI TRÒ: CHA</span>
-                        <span class="badge bg-light text-primary fs-6" id="adminPriestTotalBadge">0 suất ăn (Cha)</span>
+                        <span>⛪ THỐNG KÊ SUẤT ĂN - VAI TRÒ: CHA/THẦY</span>
+                        <span class="badge bg-light text-primary fs-6" id="adminPriestTotalBadge">0 suất ăn (Cha/Thầy)</span>
                     </div>
                     <div class="card-body p-0">
                         <div class="table-responsive">
@@ -574,8 +630,8 @@
                                         <th class="text-success">Ăn đúng giờ</th>
                                         <th class="text-warning">Ăn sau</th>
                                         <th class="text-secondary">Không ăn</th>
-                                        <th class="table-primary text-primary fw-bold">Tổng dự kiến ăn (Cha)</th>
-                                        <th>Tổng số Cha</th>
+                                        <th class="table-primary text-primary fw-bold">Tổng dự kiến ăn (Cha/Thầy)</th>
+                                        <th>Tổng số Cha/Thầy</th>
                                     </tr>
                                 </thead>
                                 <tbody id="adminPriestStatsTableBody">
@@ -637,7 +693,7 @@
                             <div class="col-md-2">
                                 <select id="adminDetailRoleFilter" class="form-select form-select-sm" onchange="App.filterAdminStatsMembersList()">
                                     <option value="all">-- Tất cả vai trò --</option>
-                                    <option value="Cha">⛪ Cha</option>
+                                    <option value="Cha">⛪ Cha/Thầy</option>
                                     <option value="Dự tu">👤 Dự tu</option>
                                 </select>
                             </div>
@@ -830,7 +886,7 @@
                                     <label class="form-label fw-bold small text-secondary">Vai trò <span class="text-danger">*</span></label>
                                     <select id="newMemberRole" class="form-select" required>
                                         <option value="">-- Chọn vai trò --</option>
-                                        <option value="Cha">⛪ Cha</option>
+                                        <option value="Cha">⛪ Cha/Thầy</option>
                                         <option value="Dự tu">👤 Dự tu</option>
                                     </select>
                                 </div>
@@ -856,7 +912,7 @@
                                 </div>
                                 <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 pt-2">
                                     <div class="text-muted small">
-                                        ℹ️ <em>Hệ thống chỉ có duy nhất 1 tài khoản Admin. Thành viên mới được phân cấp theo vai trò <strong>Cha</strong> hoặc <strong>Dự tu</strong> và đánh mã 1..N theo A-Z.</em>
+                                        ℹ️ <em>Hệ thống chỉ có duy nhất 1 tài khoản Admin. Thành viên mới được phân cấp theo vai trò <strong>Cha/Thầy</strong> hoặc <strong>Dự tu</strong> và đánh mã 1..N theo A-Z.</em>
                                     </div>
                                     <button type="submit" class="btn btn-success fw-bold px-4 shadow-sm">
                                         + Thêm Thành Viên
@@ -1107,7 +1163,7 @@
                         <label class="form-label fw-bold">Vai trò cho danh sách này <span class="text-danger">*</span></label>
                         <select id="bulkMembersRole" class="form-select" required>
                             <option value="">-- Chọn vai trò --</option>
-                            <option value="Cha">⛪ Cha</option>
+                            <option value="Cha">⛪ Cha/Thầy</option>
                             <option value="Dự tu">👤 Dự tu</option>
                         </select>
                     </div>
@@ -1279,7 +1335,7 @@
                             <div class="col-md-6">
                                 <label class="form-label fw-bold small text-secondary">Vai trò <span class="text-danger">*</span></label>
                                 <select id="editMemberRole" class="form-select fw-bold" required>
-                                    <option value="Cha">⛪ Cha</option>
+                                    <option value="Cha">⛪ Cha/Thầy</option>
                                     <option value="Dự tu">👤 Dự tu</option>
                                 </select>
                             </div>

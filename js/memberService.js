@@ -99,18 +99,18 @@ const MemberService = {
         return this.getAllMembers().filter(m => m.isActive);
     },
 
-    // Kiểm tra vai trò hợp lệ khi thêm/sửa thành viên (Chỉ cho phép "Cha" hoặc "Dự tu", không tạo thêm Admin)
+    // Kiểm tra vai trò hợp lệ khi thêm/sửa thành viên (Chỉ cho phép "Cha/Thầy" hoặc "Dự tu", không tạo thêm Admin)
     validateAssignableRole(role) {
         const raw = (role || "").trim();
         if (!raw) {
-            return { valid: false, message: "Vui lòng chọn vai trò cho thành viên (Cha hoặc Dự tu)!" };
+            return { valid: false, message: "Vui lòng chọn vai trò cho thành viên (Cha/Thầy hoặc Dự tu)!" };
         }
         if (raw.toLowerCase() === "admin") {
             return { valid: false, message: "Hệ thống chỉ có duy nhất 1 tài khoản Admin, không thể thêm vai trò Admin!" };
         }
         const normalized = normalizeMemberRole(raw);
         if (normalized !== CONFIG.ROLES.PRIEST && normalized !== CONFIG.ROLES.MEMBER) {
-            return { valid: false, message: "Vai trò không hợp lệ! Vui lòng chọn Cha hoặc Dự tu." };
+            return { valid: false, message: "Vai trò không hợp lệ! Vui lòng chọn Cha/Thầy hoặc Dự tu." };
         }
         return { valid: true, role: normalized };
     },
@@ -201,10 +201,11 @@ const MemberService = {
         const reindexed = this.sortAndReindexMembers(members);
         DB.saveMembers(reindexed);
 
+        const roleLabel = getRoleInfo(assignedRole).label;
         return {
             success: true,
             member: newMember,
-            message: `Đã thêm ${assignedRole} "${name}" thành công!`
+            message: `Đã thêm ${roleLabel} "${name}" thành công!`
         };
     },
 
@@ -313,10 +314,11 @@ const MemberService = {
             DB.set(CONFIG.STORAGE_KEYS.CURRENT_USER, currentUser);
         }
 
+        const roleLabel = getRoleInfo(assignedRole).label;
         return {
             success: true,
             member,
-            message: `Đã cập nhật thông tin "${name}" (${assignedRole}) thành công!`
+            message: `Đã cập nhật thông tin "${name}" (${roleLabel}) thành công!`
         };
     },
 
@@ -368,10 +370,11 @@ const MemberService = {
         const reindexed = this.sortAndReindexMembers(members);
         DB.saveMembers(reindexed);
 
+        const roleLabel = getRoleInfo(assignedRole).label;
         return {
             success: true,
             addedCount,
-            message: `Đã thêm thành công ${addedCount} thành viên (Vai trò: ${assignedRole}) vào hệ thống!`
+            message: `Đã thêm thành công ${addedCount} thành viên (Vai trò: ${roleLabel}) vào hệ thống!`
         };
     },
 

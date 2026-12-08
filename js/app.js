@@ -15,6 +15,9 @@ const App = {
     publicStatsFilterRole: "all",
     publicStatsFilterStatus: "eating",
     publicStatsSearchQuery: "",
+    publicPriestFilterMeal: "all",
+    publicPriestFilterStatus: "eating",
+    publicPriestSearchQuery: "",
     publicStatsAutoRefreshTimer: null,
     publicStatsAllMembers: [],
     qrTargetUrlType: "official",
@@ -654,7 +657,7 @@ renderAdminOverride() {
 
     selectMember.innerHTML = `
             <option value="">-- Chọn thành viên --</option>
-            ${activeMembers.map(m => `<option value="${m.id}">[${m.role}] ${m.fullName}</option>`).join("")}
+            ${activeMembers.map(m => `<option value="${m.id}">[${m.roleInfo ? m.roleInfo.label : m.role}] ${m.fullName}</option>`).join("")}
         `;
 
     const dateInput = document.getElementById("overrideDate");
@@ -775,14 +778,14 @@ renderAdminStats(dateStr) {
 
     const { priestStats, memberStats } = AdminService.getRoleStatisticsBundle(targetDate);
 
-    // 1. Bảng thống kê riêng cho vai trò CHA (Phía trên)
+    // 1. Bảng thống kê riêng cho vai trò CHA/THẦY (Phía trên)
     const priestTbody = document.getElementById("adminPriestStatsTableBody");
     const priestBadge = document.getElementById("adminPriestTotalBadge");
     if (priestTbody) {
-        const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA)");
+        const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA/THẦY)");
         priestTbody.innerHTML = resPriest.html;
         if (priestBadge) {
-            priestBadge.textContent = `${resPriest.totalDayEating} suất ăn (${resPriest.totalRoleMembers} Cha)`;
+            priestBadge.textContent = `${resPriest.totalDayEating} suất ăn (${resPriest.totalRoleMembers} Cha/Thầy)`;
         }
     }
 
@@ -839,16 +842,20 @@ renderPublicStats(dateStr) {
     // Lấy dữ liệu thống kê tách riêng theo vai trò (Không gộp tổng suất ăn Cha + Dự tu)
     const { priestStats, memberStats } = AdminService.getRoleStatisticsBundle(targetDate);
 
-    // 1. Render bảng Vai trò CHA (Xuất hiện phía trên bảng Dự tu)
+    // 1. Render bảng Vai trò CHA/THẦY (Xuất hiện phía trên bảng Dự tu)
     const priestTbody = document.getElementById("publicPriestStatsTableBody");
     const priestBadge = document.getElementById("publicPriestTotalEatingBadge");
     if (priestTbody) {
-        const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA)");
+        const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA/THẦY)");
         priestTbody.innerHTML = resPriest.html;
         if (priestBadge) {
-            priestBadge.textContent = `${resPriest.totalDayEating} suất ăn (${resPriest.totalRoleMembers} Cha)`;
+            priestBadge.textContent = `${resPriest.totalDayEating} suất ăn (${resPriest.totalRoleMembers} Cha/Thầy)`;
         }
     }
+
+    // 1b. Render bảng chi tiết thành viên dành riêng cho vai trò CHA/THẦY ở trang QR công khai
+    this.prepareStatsMembersData(targetDate);
+    this.renderPublicPriestMembersTable();
 
     // 2. Render 4 thẻ chỉ số nhanh dành riêng cho vai trò DỰ TU
     const totalMemberDayEating = memberStats.reduce((sum, s) => sum + s.totalEatingCount, 0);
@@ -996,40 +1003,35 @@ filterAdminStatsMembersList() {
     this.renderAdminStatsMembersTable();
 },
 
-renderAdminStatsMembersTable() {
+renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQuery, countBadgeId, tbodyId }) {
     if (!this.publicStatsAllMembers) return;
 
     let items = [...this.publicStatsAllMembers];
 
-    // Lọc theo bữa ăn
-    if (this.publicStatsFilterMeal !== "all") {
-        const mealId = parseInt(this.publicStatsFilterMeal, 10);
+    if (mealFilter !== "all") {
+        const mealId = parseInt(mealFilter, 10);
         items = items.filter(i => i.mealType === mealId);
     }
 
-    // Lọc theo vai trò
-    if (this.publicStatsFilterRole && this.publicStatsFilterRole !== "all") {
-        items = items.filter(i => i.role === this.publicStatsFilterRole);
+    if (roleFilter && roleFilter !== "all") {
+        items = items.filter(i => i.role === roleFilter);
     }
 
-    // Lọc theo trạng thái
-    if (this.publicStatsFilterStatus === "eating") {
+    if (statusFilter === "eating") {
         items = items.filter(i => i.status === CONFIG.MEAL_STATUS.ON_TIME.id || i.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
-    } else if (this.publicStatsFilterStatus !== "all") {
-        const statusId = parseInt(this.publicStatsFilterStatus, 10);
+    } else if (statusFilter !== "all") {
+        const statusId = parseInt(statusFilter, 10);
         items = items.filter(i => i.status === statusId);
     }
 
-    // Tìm kiếm tên thành viên (hỗ trợ cả không dấu)
-    if (this.publicStatsSearchQuery) {
-        const q = this.normalizeSearchText(this.publicStatsSearchQuery);
+    if (searchQuery) {
+        const q = this.normalizeSearchText(searchQuery);
         items = items.filter(i =>
             this.normalizeSearchText(i.memberName).includes(q) ||
             (i.department && this.normalizeSearchText(i.department).includes(q))
         );
     }
 
-    // Sắp xếp theo bữa, sau đó phân cấp vai trò (Cha -> Dự tu), rồi tên
     items.sort((a, b) => {
         if (a.mealType !== b.mealType) return a.mealType - b.mealType;
         const roleOrderA = a.role === CONFIG.ROLES.PRIEST ? 0 : 1;
@@ -1038,10 +1040,10 @@ renderAdminStatsMembersTable() {
         return a.memberName.localeCompare(b.memberName, "vi");
     });
 
-    const countBadge = document.getElementById("adminDetailMemberListCount");
+    const countBadge = document.getElementById(countBadgeId);
     if (countBadge) countBadge.textContent = `${items.length} lượt`;
 
-    const tbody = document.getElementById("adminDetailMembersTableBody");
+    const tbody = document.getElementById(tbodyId);
     if (!tbody) return;
 
     if (items.length === 0) {
@@ -1081,6 +1083,52 @@ renderAdminStatsMembersTable() {
             </tr>
         `;
     }).join("");
+},
+
+renderAdminStatsMembersTable() {
+    this.renderFilteredDetailMembersTable({
+        mealFilter: this.publicStatsFilterMeal,
+        roleFilter: this.publicStatsFilterRole,
+        statusFilter: this.publicStatsFilterStatus,
+        searchQuery: this.publicStatsSearchQuery,
+        countBadgeId: "adminDetailMemberListCount",
+        tbodyId: "adminDetailMembersTableBody"
+    });
+},
+
+filterPublicPriestMembersByMeal(mealType, btnEl) {
+    this.publicPriestFilterMeal = mealType;
+
+    if (btnEl) {
+        const group = document.getElementById("publicPriestMealFilterGroup");
+        if (group) {
+            group.querySelectorAll(".btn").forEach(b => b.classList.remove("active"));
+            btnEl.classList.add("active");
+        }
+    }
+
+    this.renderPublicPriestMembersTable();
+},
+
+filterPublicPriestMembersList() {
+    const statusEl = document.getElementById("publicPriestStatusFilter");
+    if (statusEl) this.publicPriestFilterStatus = statusEl.value;
+
+    const searchEl = document.getElementById("publicPriestMemberSearch");
+    if (searchEl) this.publicPriestSearchQuery = searchEl.value.trim();
+
+    this.renderPublicPriestMembersTable();
+},
+
+renderPublicPriestMembersTable() {
+    this.renderFilteredDetailMembersTable({
+        mealFilter: this.publicPriestFilterMeal,
+        roleFilter: CONFIG.ROLES.PRIEST,
+        statusFilter: this.publicPriestFilterStatus,
+        searchQuery: this.publicPriestSearchQuery,
+        countBadgeId: "publicPriestMemberListCount",
+        tbodyId: "publicPriestMembersTableBody"
+    });
 },
 
 startPublicStatsAutoRefresh() {
@@ -1800,7 +1848,7 @@ handleAddMember() {
     }
 
     if (!role) {
-        this.showToast("Vui lòng chọn vai trò (Cha hoặc Dự tu) trước khi thêm!", "warning");
+        this.showToast("Vui lòng chọn vai trò (Cha/Thầy hoặc Dự tu) trước khi thêm!", "warning");
         if (roleSelect) roleSelect.focus();
         return;
     }
@@ -1990,7 +2038,7 @@ renderAdminAccounts() {
     } else {
         selectMember.innerHTML = `
                 <option value="">-- Chọn thành viên cần cấp tài khoản --</option>
-                ${availableMembers.map(m => `<option value="${m.id}">[${m.role}] ${m.fullName}</option>`).join("")}
+                ${availableMembers.map(m => `<option value="${m.id}">[${m.roleInfo ? m.roleInfo.label : m.role}] ${m.fullName}</option>`).join("")}
             `;
     }
 

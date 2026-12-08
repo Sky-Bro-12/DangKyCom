@@ -107,12 +107,12 @@ function getMealTypeInfo(type) {
         CONFIG.MEAL_TYPES.BREAKFAST;
 }
 
-// Helper chuẩn hóa vai trò (Chuyển dữ liệu cũ "Member" hoặc trống sang "Dự tu")
+// Helper chuẩn hóa vai trò (Chuyển dữ liệu cũ "Member" hoặc trống sang "Dự tu", "Cha"/"Cha/Thầy" sang PRIEST)
 function normalizeMemberRole(role) {
     if (!role) return CONFIG.ROLES.MEMBER;
     const clean = String(role).trim().toLowerCase();
     if (clean === "admin") return CONFIG.ROLES.ADMIN;
-    if (clean === "cha" || clean === "priest") return CONFIG.ROLES.PRIEST;
+    if (clean === "cha" || clean === "cha/thầy" || clean === "cha/thay" || clean === "priest") return CONFIG.ROLES.PRIEST;
     return CONFIG.ROLES.MEMBER;
 }
 
@@ -123,7 +123,7 @@ function getRoleInfo(role) {
         return { value: CONFIG.ROLES.ADMIN, label: "Admin", icon: "🛡️", badgeClass: "bg-danger text-white" };
     }
     if (normalized === CONFIG.ROLES.PRIEST) {
-        return { value: CONFIG.ROLES.PRIEST, label: "Cha", icon: "⛪", badgeClass: "bg-primary text-white" };
+        return { value: CONFIG.ROLES.PRIEST, label: "Cha/Thầy", icon: "⛪", badgeClass: "bg-primary text-white" };
     }
     return { value: CONFIG.ROLES.MEMBER, label: "Dự tu", icon: "👤", badgeClass: "bg-info text-dark" };
 }
