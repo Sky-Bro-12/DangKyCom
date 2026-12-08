@@ -868,6 +868,31 @@
 
                 <!-- Bảng danh sách thành viên -->
                 <div class="card shadow-sm">
+                    <div class="card-header bg-light py-3">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small text-secondary mb-1">Tìm theo tên thành viên:</label>
+                                <input type="text" id="adminMemberNameSearch" class="form-control form-control-sm"
+                                    placeholder="🔍 Nhập họ tên cần tìm..."
+                                    oninput="App.filterAdminMembers()">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small text-secondary mb-1">Tìm theo Phòng / Tổ:</label>
+                                <input type="text" id="adminMemberDeptSearch" class="form-control form-control-sm"
+                                    list="adminMemberDeptOptions"
+                                    placeholder="🏢 Nhập hoặc chọn Phòng / Tổ..."
+                                    oninput="App.filterAdminMembers()">
+                                <datalist id="adminMemberDeptOptions"></datalist>
+                            </div>
+                            <div class="col-md-4 d-flex justify-content-md-end align-items-end gap-2 mt-2 mt-md-4">
+                                <span class="badge bg-success fs-6" id="adminMemberCountBadge">0 thành viên</span>
+                                <button type="button" class="btn btn-outline-secondary btn-sm"
+                                    onclick="App.resetAdminMemberFilters()">
+                                    ✖️ Xóa lọc
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                     <div class="card-body p-0">
                         <div class="table-responsive">
                             <table class="table table-bordered table-hover text-center align-middle mb-0">

@@ -19,6 +19,8 @@ const App = {
     publicStatsAllMembers: [],
     qrTargetUrlType: "official",
     pendingDeleteMemberId: null,
+    adminMemberSearchName: "",
+    adminMemberSearchDept: "",
 
     init() {
         console.log("Khởi động ứng dụng Hệ Thống Đăng Ký Cơm...");
@@ -1640,16 +1642,88 @@ checkAndTriggerBrowserReminders(now) {
 // ==========================================
 // 9. MÀN HÌNH QUẢN LÝ THÀNH VIÊN
 // ==========================================
+normalizeSearchText(str) {
+    return String(str || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "D")
+        .toLowerCase()
+        .trim();
+},
+
+filterAdminMembers() {
+    const nameInput = document.getElementById("adminMemberNameSearch");
+    const deptInput = document.getElementById("adminMemberDeptSearch");
+    this.adminMemberSearchName = nameInput ? nameInput.value : "";
+    this.adminMemberSearchDept = deptInput ? deptInput.value : "";
+    this.renderAdminMembers();
+},
+
+resetAdminMemberFilters() {
+    this.adminMemberSearchName = "";
+    this.adminMemberSearchDept = "";
+    const nameInput = document.getElementById("adminMemberNameSearch");
+    const deptInput = document.getElementById("adminMemberDeptSearch");
+    if (nameInput) nameInput.value = "";
+    if (deptInput) deptInput.value = "";
+    this.renderAdminMembers();
+},
+
 renderAdminMembers() {
     if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.isAdmin()) {
         DB.ensureUsersSyncStarted();
     }
-    const members = MemberService.getAllMembers();
+    const allMembers = MemberService.getAllMembers();
+
+    // Cập nhật gợi ý Phòng / Tổ trong datalist
+    const deptDatalist = document.getElementById("adminMemberDeptOptions");
+    if (deptDatalist) {
+        const uniqueDepts = [...new Set(allMembers.map(m => (m.department || "").trim()).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b, "vi"));
+        deptDatalist.innerHTML = uniqueDepts.map(d => `<option value="${d.replace(/"/g, "&quot;")}">`).join("");
+    }
+
+    // Đồng bộ lại giá trị ô tìm kiếm nếu view được render lại
+    const nameInput = document.getElementById("adminMemberNameSearch");
+    const deptInput = document.getElementById("adminMemberDeptSearch");
+    if (nameInput && nameInput.value !== this.adminMemberSearchName) {
+        nameInput.value = this.adminMemberSearchName;
+    }
+    if (deptInput && deptInput.value !== this.adminMemberSearchDept) {
+        deptInput.value = this.adminMemberSearchDept;
+    }
+
+    const nameQuery = this.normalizeSearchText(this.adminMemberSearchName);
+    const deptQuery = this.normalizeSearchText(this.adminMemberSearchDept);
+
+    const members = allMembers.filter(m => {
+        if (nameQuery && !this.normalizeSearchText(m.fullName).includes(nameQuery)) {
+            return false;
+        }
+        if (deptQuery && !this.normalizeSearchText(m.department).includes(deptQuery)) {
+            return false;
+        }
+        return true;
+    });
+
+    const countBadge = document.getElementById("adminMemberCountBadge");
+    if (countBadge) {
+        countBadge.textContent = (nameQuery || deptQuery)
+            ? `${members.length} / ${allMembers.length} thành viên`
+            : `${allMembers.length} thành viên`;
+    }
+
     const tbody = document.getElementById("membersTableBody");
     if (!tbody) return;
 
-    if (members.length === 0) {
+    if (allMembers.length === 0) {
         tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Chưa có thành viên nào trong hệ thống.</td></tr>`;
+        return;
+    }
+
+    if (members.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Không tìm thấy thành viên nào phù hợp với từ khóa tìm kiếm.</td></tr>`;
         return;
     }
 
