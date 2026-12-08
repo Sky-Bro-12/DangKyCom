@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261208-2">
+    <link rel="stylesheet" href="css/style.css?v=20261208-3">
 </head>
 
 <body>
@@ -771,8 +771,17 @@
                             </select>
                         </div>
                         <div class="col-md-4">
-                            <div id="reminderDeadlineBadge" class="p-2 rounded text-center fw-bold border">
-                                <!-- Render bởi app.js -->
+                            <label class="form-label fw-bold d-flex justify-content-between align-items-center mb-2">
+                                <span>⏰ Sửa giờ khóa bữa này:</span>
+                                <span id="reminderDeadlineBadge" class="badge bg-secondary"><!-- Render bởi app.js --></span>
+                            </label>
+                            <div class="input-group">
+                                <input type="time" id="adminMealDeadlineInput" class="form-control fw-bold"
+                                    title="Chọn giờ khóa mới cho bữa ăn đang chọn">
+                                <button type="button" id="adminSaveDeadlineBtn" class="btn btn-primary fw-bold"
+                                    onclick="App.handleSaveMealDeadline()" title="Lưu và đồng bộ giờ khóa mới">
+                                    💾 Lưu giờ khóa
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -1389,17 +1398,17 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261208-2"></script>
-    <script src="js/firebase-config.js?v=20261208-2"></script>
-    <script src="js/timeSimulator.js?v=20261208-2"></script>
-    <script src="js/db.js?v=20261208-2"></script>
-    <script src="js/auth.js?v=20261208-2"></script>
-    <script src="js/notificationService.js?v=20261208-2"></script>
-    <script src="js/mealService.js?v=20261208-2"></script>
-    <script src="js/adminService.js?v=20261208-2"></script>
-    <script src="js/memberService.js?v=20261208-2"></script>
-    <script src="js/scheduler.js?v=20261208-2"></script>
-    <script src="js/app.js?v=20261208-2"></script>
+    <script src="js/config.js?v=20261208-3"></script>
+    <script src="js/firebase-config.js?v=20261208-3"></script>
+    <script src="js/timeSimulator.js?v=20261208-3"></script>
+    <script src="js/db.js?v=20261208-3"></script>
+    <script src="js/auth.js?v=20261208-3"></script>
+    <script src="js/notificationService.js?v=20261208-3"></script>
+    <script src="js/mealService.js?v=20261208-3"></script>
+    <script src="js/adminService.js?v=20261208-3"></script>
+    <script src="js/memberService.js?v=20261208-3"></script>
+    <script src="js/scheduler.js?v=20261208-3"></script>
+    <script src="js/app.js?v=20261208-3"></script>
 </body>
 
 </html>

@@ -93,9 +93,37 @@ const CONFIG = {
         USERS: "meal_app_users",
         REGISTRATIONS: "meal_app_registrations",
         HISTORIES: "meal_app_histories",
-        CURRENT_USER: "meal_app_current_user"
+        CURRENT_USER: "meal_app_current_user",
+        MEAL_DEADLINES: "meal_app_meal_deadlines"
     }
 };
+
+// Áp dụng giờ khóa tùy chỉnh (nếu Admin có sửa thủ công) vào CONFIG.MEAL_TYPES
+function applyMealDeadlines(deadlinesMap) {
+    if (!deadlinesMap || typeof deadlinesMap !== "object") return;
+    Object.values(CONFIG.MEAL_TYPES).forEach(meal => {
+        const raw = deadlinesMap[meal.id] ?? deadlinesMap[String(meal.id)];
+        if (typeof raw === "string" && /^\d{1,2}:\d{2}$/.test(raw.trim())) {
+            const [hhStr, mmStr] = raw.trim().split(":");
+            const hh = Number(hhStr);
+            const mm = Number(mmStr);
+            if (Number.isInteger(hh) && Number.isInteger(mm) && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+                meal.deadline = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+                meal.deadlineHour = hh;
+                meal.deadlineMinute = mm;
+            }
+        }
+    });
+}
+
+// Lấy map giờ khóa hiện tại theo ID bữa ăn ("0", "1", "2")
+function getMealDeadlinesMap() {
+    const map = {};
+    Object.values(CONFIG.MEAL_TYPES).forEach(meal => {
+        map[String(meal.id)] = meal.deadline;
+    });
+    return map;
+}
 
 // Helper lấy thông tin MealType theo id hoặc key
 function getMealTypeInfo(type) {

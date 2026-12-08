@@ -280,6 +280,22 @@ const DB = {
         if (typeof AuthService !== "undefined" && AuthService.isAdmin()) {
             this.ensureUsersSyncStarted();
         }
+
+        // 4. Lắng nghe cấu hình giờ khóa bữa ăn (1 doc duy nhất) để đồng bộ ngay sang mọi thiết bị
+        const deadlinesUnsub = this.firestore.collection("app_cache").doc("meal_deadlines").onSnapshot(doc => {
+            if (doc.exists && doc.data() && doc.data().deadlines) {
+                this.set(CONFIG.STORAGE_KEYS.MEAL_DEADLINES, doc.data().deadlines);
+                if (typeof applyMealDeadlines === "function") {
+                    applyMealDeadlines(doc.data().deadlines);
+                }
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "meal_deadlines" } }));
+            }
+        }, err => {
+            if (!err || err.code !== "permission-denied") {
+                this.handleCloudListenerError("meal_deadlines", err);
+            }
+        });
+        this.unsubscribers.push(deadlinesUnsub);
     },
 
     // Chỉ bật lắng nghe bảng tài khoản (users) cho Admin
@@ -755,6 +771,32 @@ const DB = {
         return this.deleteMemberAndSyncToCloud(memberId, [], userDocIds, regDocIds, historyDocIds);
     },
 
+    // Lưu giờ khóa bữa ăn tùy chỉnh xuống cục bộ và đồng bộ lên Cloud Firestore
+    async saveMealDeadlinesToCloud(deadlinesMap, timeoutMs = 5000) {
+        this.set(CONFIG.STORAGE_KEYS.MEAL_DEADLINES, deadlinesMap);
+        if (typeof applyMealDeadlines === "function") {
+            applyMealDeadlines(deadlinesMap);
+        }
+
+        if (!this.firestore || !this.isCloudReady) {
+            return { ok: false, reason: "cloud_not_ready" };
+        }
+
+        try {
+            await Promise.race([
+                this.firestore.collection("app_cache").doc("meal_deadlines").set({
+                    deadlines: deadlinesMap,
+                    updatedAt: Date.now()
+                }),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("DEADLINE_SYNC_TIMEOUT")), timeoutMs))
+            ]);
+            return { ok: true };
+        } catch (e) {
+            console.warn("Không thể đồng bộ giờ khóa bữa ăn lên Firestore:", e);
+            return { ok: false, reason: e.message || "sync_error", error: e };
+        }
+    },
+
     // Nút kích hoạt đồng bộ toàn bộ dữ liệu mẫu lên Cloud
     async syncAllToCloud() {
         if (!this.isCloudReady) {
@@ -799,6 +841,12 @@ const DB = {
     // 4. KHỞI TẠO VÀ SEED DỮ LIỆU BAN ĐẦU
     // ==========================================
     initDatabase(force = false) {
+        // Nạp ngay giờ khóa bữa ăn tùy chỉnh từ bộ nhớ cục bộ (nếu Admin đã sửa trước đó)
+        const savedDeadlines = this.get(CONFIG.STORAGE_KEYS.MEAL_DEADLINES, null);
+        if (savedDeadlines && typeof applyMealDeadlines === "function") {
+            applyMealDeadlines(savedDeadlines);
+        }
+
         const existingUsers = this.getUsers();
         if (existingUsers.length > 0 && !force) {
             // Đã có dữ liệu trong LocalStorage

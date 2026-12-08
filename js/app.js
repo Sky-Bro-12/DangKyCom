@@ -67,14 +67,16 @@ const App = {
             if (document.querySelector(".modal.show")) return;
 
             if (this.currentView === "meal-register") {
-                if (col !== "registrations") return;
-                const member = AuthService.getCurrentMember();
-                if (!member) return;
-                const sig = MealService.getMemberRegistrationsForDate(member.id, this.activeMealDate)
-                    .map(r => `${r.mealType}:${r.status}`)
-                    .sort()
-                    .join("|");
-                if (sig === this._lastMealRegSignature) return;
+                if (col !== "registrations" && col !== "meal_deadlines") return;
+                if (col === "registrations") {
+                    const member = AuthService.getCurrentMember();
+                    if (!member) return;
+                    const sig = MealService.getMemberRegistrationsForDate(member.id, this.activeMealDate)
+                        .map(r => `${r.mealType}:${r.status}`)
+                        .sort()
+                        .join("|");
+                    if (sig === this._lastMealRegSignature) return;
+                }
             }
 
             this.refreshCurrentView();
@@ -652,6 +654,7 @@ handleAdminDateChange(newDate) {
 // 6. MÀN HÌNH ĐĂNG KÝ CƠM THAY (ADMIN OVERRIDE)
 // ==========================================
 renderAdminOverride() {
+    this.syncMealTypeSelectLabels();
     const selectMember = document.getElementById("overrideMemberSelect");
     const activeMembers = MemberService.getActiveMembers();
 
@@ -1361,6 +1364,34 @@ printQrPoster() {
 // ==========================================
 // 8B. TRUNG TÂM NHẮC NHỞ (ADMIN REMINDERS)
 // ==========================================
+syncMealTypeSelectLabels() {
+    const meals = [
+        CONFIG.MEAL_TYPES.BREAKFAST,
+        CONFIG.MEAL_TYPES.LUNCH,
+        CONFIG.MEAL_TYPES.DINNER
+    ];
+
+    const reminderSelect = document.getElementById("adminReminderMealType");
+    if (reminderSelect) {
+        const curVal = reminderSelect.value;
+        meals.forEach(m => {
+            const opt = reminderSelect.querySelector(`option[value="${m.id}"]`);
+            if (opt) opt.textContent = `${m.name} (Giờ ăn: ${m.mealTime} | Khóa: ${m.deadline})`;
+        });
+        if (curVal !== undefined && curVal !== "") reminderSelect.value = curVal;
+    }
+
+    const overrideSelect = document.getElementById("overrideMealType");
+    if (overrideSelect) {
+        const curVal = overrideSelect.value;
+        meals.forEach(m => {
+            const opt = overrideSelect.querySelector(`option[value="${m.id}"]`);
+            if (opt) opt.textContent = `${m.name} (Khóa lúc ${m.deadline})`;
+        });
+        if (curVal !== undefined && curVal !== "") overrideSelect.value = curVal;
+    }
+},
+
 renderAdminReminders(dateStr, mealTypeId) {
     const targetDate = dateStr || this.activeAdminReminderDate || TimeSimulator.getTodayString();
     const targetMeal = mealTypeId !== undefined ? Number(mealTypeId) : (this.activeAdminReminderMealType !== undefined ? Number(this.activeAdminReminderMealType) : 1);
@@ -1372,6 +1403,8 @@ renderAdminReminders(dateStr, mealTypeId) {
         DB.ensureDateRegistrationsLoaded(targetDate);
     }
 
+    this.syncMealTypeSelectLabels();
+
     const dateInput = document.getElementById("adminReminderDate");
     if (dateInput) dateInput.value = targetDate;
 
@@ -1379,6 +1412,15 @@ renderAdminReminders(dateStr, mealTypeId) {
     if (mealSelect) mealSelect.value = targetMeal;
 
     const mealInfo = getMealTypeInfo(targetMeal);
+    const deadlineInput = document.getElementById("adminMealDeadlineInput");
+    if (deadlineInput) {
+        const isEditingThisInput = typeof document.activeElement !== "undefined" && document.activeElement === deadlineInput;
+        if (!isEditingThisInput || this._lastReminderDeadlineMeal !== targetMeal) {
+            deadlineInput.value = mealInfo.deadline;
+        }
+        this._lastReminderDeadlineMeal = targetMeal;
+    }
+
     const checkDeadline = MealService.checkMealDeadline(targetDate, targetMeal);
     const activeMembers = DB.getMembers().filter(m => m.isActive);
     const specialMembers = AdminService.getSpecialMealMembers(targetDate, targetMeal);
@@ -1399,11 +1441,11 @@ renderAdminReminders(dateStr, mealTypeId) {
 
     if (elBadge) {
         if (checkDeadline.isExpired) {
-            elBadge.className = "p-2 rounded text-center fw-bold border bg-danger bg-opacity-10 text-danger border-danger";
-            elBadge.innerHTML = `🔒 ĐÃ KHÓA ĐỔI TRẠNG THÁI (Lúc ${mealInfo.deadline})`;
+            elBadge.className = "badge bg-danger";
+            elBadge.textContent = `🔒 Đã khóa (${mealInfo.deadline})`;
         } else {
-            elBadge.className = "p-2 rounded text-center fw-bold border bg-success bg-opacity-10 text-success border-success";
-            elBadge.innerHTML = `🟢 ĐANG MỞ ĐỔI TRẠNG THÁI (Khóa lúc ${mealInfo.deadline})`;
+            elBadge.className = "badge bg-success";
+            elBadge.textContent = `🟢 Đang mở (Khóa ${mealInfo.deadline})`;
         }
     }
 
@@ -1453,6 +1495,57 @@ handleAdminReminderFilterChange() {
     const date = document.getElementById("adminReminderDate").value;
     const mealType = document.getElementById("adminReminderMealType").value;
     this.renderAdminReminders(date, mealType);
+},
+
+async handleSaveMealDeadline() {
+    const mealSelect = document.getElementById("adminReminderMealType");
+    const deadlineInput = document.getElementById("adminMealDeadlineInput");
+    const saveBtn = document.getElementById("adminSaveDeadlineBtn");
+
+    const targetMeal = mealSelect ? Number(mealSelect.value) : Number(this.activeAdminReminderMealType);
+    const rawTime = deadlineInput ? deadlineInput.value.trim() : "";
+
+    if (!/^\d{1,2}:\d{2}$/.test(rawTime)) {
+        this.showToast("Vui lòng chọn giờ khóa hợp lệ (HH:MM)!", "warning");
+        if (deadlineInput) deadlineInput.focus();
+        return;
+    }
+
+    const [hhStr, mmStr] = rawTime.split(":");
+    const hh = Number(hhStr);
+    const mm = Number(mmStr);
+    if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+        this.showToast("Giờ khóa không hợp lệ!", "danger");
+        return;
+    }
+    const formattedTime = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+
+    const deadlinesMap = getMealDeadlinesMap();
+    deadlinesMap[String(targetMeal)] = formattedTime;
+
+    const mealInfo = getMealTypeInfo(targetMeal);
+    const originalBtnHtml = saveBtn ? saveBtn.innerHTML : "";
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = "⏳ Đang lưu...";
+    }
+
+    try {
+        const res = await DB.saveMealDeadlinesToCloud(deadlinesMap);
+        this.renderAdminReminders(this.activeAdminReminderDate, targetMeal);
+        this.updateLiveCountdowns();
+
+        if (res.ok) {
+            this.showToast(`✅ Đã đổi giờ khóa ${mealInfo.name} thành ${formattedTime} và đồng bộ hệ thống!`, "success");
+        } else {
+            this.showToast(`⚠️ Đã đổi giờ khóa ${mealInfo.name} thành ${formattedTime} trên máy này (chưa đồng bộ được lên Cloud).`, "warning");
+        }
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = originalBtnHtml || "💾 Lưu giờ khóa";
+        }
+    }
 },
 
 prefillOverrideMember(memberId, dateStr, mealType) {
