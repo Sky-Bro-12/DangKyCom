@@ -766,6 +766,7 @@ buildRoleStatsTableHtml(stats, totalRowLabel, totalRowClass = "table-light") {
 
 renderAdminStats(dateStr) {
     const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
+    this.activeAdminDate = targetDate;
     document.getElementById("adminStatsDate").value = targetDate;
 
     if (typeof DB !== "undefined" && DB.isCloudReady) {
@@ -795,6 +796,10 @@ renderAdminStats(dateStr) {
             memberBadge.textContent = `${resMember.totalDayEating} suất ăn (${resMember.totalRoleMembers} Dự tu)`;
         }
     }
+
+    // 3. Render bảng chi tiết danh sách thành viên đăng ký cơm cho Admin
+    this.prepareStatsMembersData(targetDate);
+    this.renderAdminStatsMembersTable();
 },
 
 handleExportStatsCsv() {
@@ -902,10 +907,6 @@ renderPublicStats(dateStr) {
         const resMember = this.buildRoleStatsTableHtml(memberStats, "⭐️ TỔNG CỘNG (DỰ TU)");
         tbody.innerHTML = resMember.html;
     }
-
-    // 4. Chuẩn bị danh sách thành viên chi tiết
-    this.preparePublicMembersData(targetDate);
-    this.renderPublicMembersTable();
 },
 
 changePublicStatsDate(offsetDays) {
@@ -932,7 +933,7 @@ refreshPublicStats() {
     this.showToast("Đã làm mới dữ liệu thống kê suất ăn!", "success");
 },
 
-preparePublicMembersData(targetDate) {
+prepareStatsMembersData(targetDate) {
     const activeMembers = DB.getMembers().filter(m => m.isActive);
     const registrations = DB.getRegistrations().filter(r => r.mealDate === targetDate);
     const mealTypes = [
@@ -968,34 +969,34 @@ preparePublicMembersData(targetDate) {
     this.publicStatsAllMembers = list;
 },
 
-filterPublicMembersByMeal(mealType, btnEl) {
+filterAdminStatsMembersByMeal(mealType, btnEl) {
     this.publicStatsFilterMeal = mealType;
 
     if (btnEl) {
-        const group = document.getElementById("publicMealFilterGroup");
+        const group = document.getElementById("adminDetailMealFilterGroup");
         if (group) {
             group.querySelectorAll(".btn").forEach(b => b.classList.remove("active"));
             btnEl.classList.add("active");
         }
     }
 
-    this.renderPublicMembersTable();
+    this.renderAdminStatsMembersTable();
 },
 
-filterPublicMembersList() {
-    const roleEl = document.getElementById("publicRoleFilter");
+filterAdminStatsMembersList() {
+    const roleEl = document.getElementById("adminDetailRoleFilter");
     if (roleEl) this.publicStatsFilterRole = roleEl.value;
 
-    const statusEl = document.getElementById("publicStatusFilter");
+    const statusEl = document.getElementById("adminDetailStatusFilter");
     if (statusEl) this.publicStatsFilterStatus = statusEl.value;
 
-    const searchEl = document.getElementById("publicMemberSearch");
+    const searchEl = document.getElementById("adminDetailMemberSearch");
     if (searchEl) this.publicStatsSearchQuery = searchEl.value.trim();
 
-    this.renderPublicMembersTable();
+    this.renderAdminStatsMembersTable();
 },
 
-renderPublicMembersTable() {
+renderAdminStatsMembersTable() {
     if (!this.publicStatsAllMembers) return;
 
     let items = [...this.publicStatsAllMembers];
@@ -1019,10 +1020,13 @@ renderPublicMembersTable() {
         items = items.filter(i => i.status === statusId);
     }
 
-    // Tìm kiếm tên thành viên
+    // Tìm kiếm tên thành viên (hỗ trợ cả không dấu)
     if (this.publicStatsSearchQuery) {
-        const q = this.publicStatsSearchQuery.toLowerCase();
-        items = items.filter(i => i.memberName.toLowerCase().includes(q) || (i.department && i.department.toLowerCase().includes(q)));
+        const q = this.normalizeSearchText(this.publicStatsSearchQuery);
+        items = items.filter(i =>
+            this.normalizeSearchText(i.memberName).includes(q) ||
+            (i.department && this.normalizeSearchText(i.department).includes(q))
+        );
     }
 
     // Sắp xếp theo bữa, sau đó phân cấp vai trò (Cha -> Dự tu), rồi tên
@@ -1034,10 +1038,10 @@ renderPublicMembersTable() {
         return a.memberName.localeCompare(b.memberName, "vi");
     });
 
-    const countBadge = document.getElementById("publicMemberListCount");
+    const countBadge = document.getElementById("adminDetailMemberListCount");
     if (countBadge) countBadge.textContent = `${items.length} lượt`;
 
-    const tbody = document.getElementById("publicMembersTableBody");
+    const tbody = document.getElementById("adminDetailMembersTableBody");
     if (!tbody) return;
 
     if (items.length === 0) {
