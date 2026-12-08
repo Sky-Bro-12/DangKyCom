@@ -60,22 +60,31 @@ const AuthService = {
         };
     },
 
-    // Đăng nhập có đồng bộ Cloud cho nhiều thiết bị
+    // Đăng nhập có đồng bộ Cloud tiết kiệm cho nhiều thiết bị (chỉ truy vấn đúng 1 tài khoản + 1 bản gộp thành viên)
     async loginAsync(userName, password) {
-        // Nếu thiết bị mới chưa đồng bộ xong danh sách users/members từ Cloud, tải trước khi xác thực
-        if (typeof DB !== "undefined" && DB.isCloudReady &&
-            (!DB.syncedCollections.has("users") || !DB.syncedCollections.has("members"))) {
-            await DB.syncAuthDataFromCloud();
+        if (typeof DB !== "undefined" && DB.isCloudReady) {
+            await DB.ensureMembersLoaded();
         }
 
         let res = this.login(userName, password);
         if (!res.success && typeof DB !== "undefined" && DB.isCloudReady) {
-            // Thử tải lại dữ liệu mới nhất từ Cloud phòng trường hợp Admin vừa tạo/đổi mật khẩu trên máy khác
-            const fetched = await DB.syncAuthDataFromCloud();
-            if (fetched) {
-                res = this.login(userName, password);
+            // Chỉ tải đúng tài khoản đang đăng nhập (1-2 lượt đọc)
+            await DB.fetchUserFromCloud(userName);
+            res = this.login(userName, password);
+
+            // Dự phòng nếu username trên Cloud viết hoa/thường đặc biệt
+            if (!res.success) {
+                const fetched = await DB.syncAuthDataFromCloud();
+                if (fetched) {
+                    res = this.login(userName, password);
+                }
             }
         }
+
+        if (res.success && typeof DB !== "undefined" && DB.isCloudReady && this.isAdmin()) {
+            DB.ensureUsersSyncStarted();
+        }
+
         return res;
     },
 

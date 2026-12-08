@@ -386,6 +386,7 @@ const MemberService = {
         member.isActive = !member.isActive;
         DB.set(CONFIG.STORAGE_KEYS.MEMBERS, members);
         DB.saveSingleDocToCloud("members", `member_${member.id}`, member);
+        DB.saveMembersBundleToCloud(members);
 
         return {
             success: true,

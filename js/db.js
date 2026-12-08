@@ -11,6 +11,11 @@ const DB = {
     isCloudReady: false,
     unsubscribers: [],
     syncedCollections: new Set(),
+    loadedPastDates: new Set(),
+    loadedHistoryDates: new Set(),
+    loadedMemberHistoryIds: new Set(),
+    isUsersSyncActive: false,
+    isMembersFallbackActive: false,
     isMutatingCloud: false,
     lastCloudError: null,
     PENDING_REGS_KEY: "meal_app_pending_registrations",
@@ -53,6 +58,7 @@ const DB = {
         const ok = this.set(CONFIG.STORAGE_KEYS.MEMBERS, members);
         if (this.isCloudReady) {
             this.pushCollectionToCloud("members", members);
+            this.saveMembersBundleToCloud(members);
         }
         return ok;
     },
@@ -141,8 +147,8 @@ const DB = {
         }
     },
 
-    // Tính mốc ngày giới hạn tải dữ liệu Cloud (7 ngày gần nhất + các ngày tương lai) để tiết kiệm hạn mức đọc Firestore
-    getSyncMinDateString(daysBack = 7) {
+    // Tính mốc ngày giới hạn tải dữ liệu Cloud (mặc định từ hôm nay trở về sau) để tiết kiệm tối đa lượt đọc Firestore
+    getSyncMinDateString(daysBack = 0) {
         const base = typeof TimeSimulator !== "undefined" ? TimeSimulator.now() : new Date();
         const d = new Date(base.getTime());
         d.setDate(d.getDate() - daysBack);
@@ -152,86 +158,286 @@ const DB = {
         return `${y}-${m}-${day}`;
     },
 
-    // Lắng nghe dữ liệu thay đổi từ Firebase và tự động cập nhật Local Cache
+    handleCloudListenerError(source, err) {
+        console.warn(`Lỗi lắng nghe Firestore [${source}]:`, err);
+        const msg = String(err && err.message || "");
+        if (err && (err.code === "resource-exhausted" || msg.includes("Quota"))) {
+            this.lastCloudError = "resource-exhausted";
+            this.updateCloudStatusBadge(false, "⚠️ Cloud hết hạn mức hôm nay (đợi sau 15h)");
+        } else if (err && err.code === "permission-denied") {
+            this.lastCloudError = "permission-denied";
+            this.updateCloudStatusBadge(false, "🔒 Cloud bị từ chối quyền ghi");
+        }
+    },
+
+    // Lưu bản gộp danh sách thành viên vào 1 document duy nhất (app_cache/members_bundle) để mọi thiết bị chỉ tốn 1 lượt đọc
+    async saveMembersBundleToCloud(members) {
+        if (!this.firestore || !this.isCloudReady || !Array.isArray(members)) return;
+        try {
+            await this.firestore.collection("app_cache").doc("members_bundle").set({
+                items: members,
+                updatedAt: Date.now()
+            });
+        } catch (e) {
+            console.warn("Không thể ghi app_cache/members_bundle:", e);
+        }
+    },
+
+    // Dự phòng nếu chưa có members_bundle trên Cloud: đọc collection members và tự động tạo bundle
+    async fallbackLoadMembersCollection(startCollectionListener = false) {
+        if (!this.firestore || !this.isCloudReady) return false;
+        try {
+            const snap = await this.firestore.collection("members").get();
+            if (!snap.empty) {
+                const cloudMembers = [];
+                snap.forEach(doc => cloudMembers.push(doc.data()));
+                this.set(CONFIG.STORAGE_KEYS.MEMBERS, cloudMembers);
+                this.syncedCollections.add("members");
+                this.saveMembersBundleToCloud(cloudMembers);
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
+            } else {
+                const localMembers = this.getMembers();
+                if (localMembers.length > 0) {
+                    await this.pushCollectionToCloud("members", localMembers);
+                    await this.saveMembersBundleToCloud(localMembers);
+                }
+            }
+            if (startCollectionListener && !this.isMembersFallbackActive) {
+                this.isMembersFallbackActive = true;
+                const unsub = this.firestore.collection("members").onSnapshot(snapshot => {
+                    if (this.isMutatingCloud || snapshot.empty) return;
+                    const cloudData = [];
+                    snapshot.forEach(doc => cloudData.push(doc.data()));
+                    this.set(CONFIG.STORAGE_KEYS.MEMBERS, cloudData);
+                    this.syncedCollections.add("members");
+                    window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
+                }, err => this.handleCloudListenerError("members", err));
+                this.unsubscribers.push(unsub);
+            }
+            return true;
+        } catch (e) {
+            this.handleCloudListenerError("members-fallback", e);
+            return false;
+        }
+    },
+
+    // Lắng nghe dữ liệu tối ưu: chỉ đọc 1 doc thành viên + đăng ký cơm từ hôm nay trở đi
+    // (Không đọc bảng users hay lịch sử cũ ở trang QR công khai / thành viên thường)
     startRealtimeSync() {
         if (!this.firestore) return;
 
-        const minDateStr = this.getSyncMinDateString(7);
-        const collections = [
-            { name: "registrations", key: CONFIG.STORAGE_KEYS.REGISTRATIONS, dateFilter: minDateStr },
-            { name: "members", key: CONFIG.STORAGE_KEYS.MEMBERS },
-            { name: "users", key: CONFIG.STORAGE_KEYS.USERS },
-            { name: "histories", key: CONFIG.STORAGE_KEYS.HISTORIES, dateFilter: minDateStr }
-        ];
+        // 1. Lắng nghe 1 document gộp thành viên (1 lượt đọc thay vì đọc từng người)
+        const bundleUnsub = this.firestore.collection("app_cache").doc("members_bundle").onSnapshot(doc => {
+            if (this.isMutatingCloud) return;
+            if (this.lastCloudError) {
+                this.lastCloudError = null;
+                this.updateCloudStatusBadge(true);
+            }
 
-        collections.forEach(col => {
-            const baseRef = this.firestore.collection(col.name);
-            const queryRef = col.dateFilter ? baseRef.where("mealDate", ">=", col.dateFilter) : baseRef;
+            if (doc.exists && doc.data() && Array.isArray(doc.data().items)) {
+                this.syncedCollections.add("members");
+                this.set(CONFIG.STORAGE_KEYS.MEMBERS, doc.data().items);
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
+            } else {
+                // Chưa có bundle -> đọc collection members 1 lần và tự tạo bundle
+                this.fallbackLoadMembersCollection(false);
+            }
+        }, err => {
+            if (err && err.code === "permission-denied") {
+                this.fallbackLoadMembersCollection(true);
+            } else {
+                this.handleCloudListenerError("members_bundle", err);
+            }
+        });
+        this.unsubscribers.push(bundleUnsub);
 
-            const unsub = queryRef.onSnapshot(snapshot => {
-                // Bỏ qua snapshot trung gian trong lúc đang chạy thao tác xóa/cập nhật nguyên tử
-                if (this.isMutatingCloud) {
-                    return;
-                }
-
+        // 2. Chỉ lắng nghe registrations từ hôm nay trở về sau
+        const todayStr = this.getSyncMinDateString(0);
+        const regsUnsub = this.firestore.collection("registrations")
+            .where("mealDate", ">=", todayStr)
+            .onSnapshot(snapshot => {
+                if (this.isMutatingCloud) return;
                 if (this.lastCloudError) {
                     this.lastCloudError = null;
                     this.updateCloudStatusBadge(true);
                 }
 
-                const isFirstSync = !this.syncedCollections.has(col.name);
-                this.syncedCollections.add(col.name);
+                this.syncedCollections.add("registrations");
 
-                if (snapshot.empty) {
-                    const localData = this.get(col.key, []);
-                    if (isFirstSync && localData.length > 0 && !col.dateFilter) {
-                        // Lần đầu kết nối: nếu trên Cloud rỗng mà local đã có data mẫu, tự động đẩy lên Cloud
-                        console.log(`Cloud [${col.name}] đang trống. Tự động đồng bộ từ Local lên Cloud...`);
-                        this.pushCollectionToCloud(col.name, localData);
-                        return;
-                    }
-                    // Nếu collection đăng ký trống (hoặc Cloud thực sự trống sau khi đã từng đồng bộ)
-                    if (col.name === "registrations") {
-                        const finalEmpty = this.mergePendingRegistrations([]);
-                        this.set(col.key, finalEmpty);
-                        window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: col.name } }));
-                    } else if (!isFirstSync && localData.length > 0) {
-                        this.set(col.key, []);
-                        window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: col.name } }));
-                    }
-                    return;
+                const cloudTodayPlus = [];
+                snapshot.forEach(doc => cloudTodayPlus.push(doc.data()));
+
+                // Giữ lại các ngày quá khứ đã tải theo nhu cầu, thay thế phần từ hôm nay trở đi bằng dữ liệu mới nhất trên Cloud
+                const existingPast = this.getRegistrations().filter(r => r.mealDate && r.mealDate < todayStr);
+                const combined = this.mergePendingRegistrations([...existingPast, ...cloudTodayPlus]);
+                this.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, combined);
+
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "registrations" } }));
+            }, err => this.handleCloudListenerError("registrations", err));
+        this.unsubscribers.push(regsUnsub);
+
+        // 3. Nếu đang đăng nhập với quyền Admin, mới bật đồng bộ bảng tài khoản users
+        if (typeof AuthService !== "undefined" && AuthService.isAdmin()) {
+            this.ensureUsersSyncStarted();
+        }
+    },
+
+    // Chỉ bật lắng nghe bảng tài khoản (users) cho Admin
+    ensureUsersSyncStarted() {
+        if (!this.firestore || !this.isCloudReady || this.isUsersSyncActive) return;
+        this.isUsersSyncActive = true;
+
+        const usersUnsub = this.firestore.collection("users").onSnapshot(snapshot => {
+            if (this.isMutatingCloud) return;
+            this.syncedCollections.add("users");
+
+            if (snapshot.empty) {
+                const localUsers = this.getUsers();
+                if (localUsers.length > 0) {
+                    this.pushCollectionToCloud("users", localUsers);
                 }
+                return;
+            }
 
-                const cloudData = [];
-                snapshot.forEach(doc => {
-                    cloudData.push(doc.data());
+            const cloudUsers = [];
+            snapshot.forEach(doc => cloudUsers.push(doc.data()));
+            this.set(CONFIG.STORAGE_KEYS.USERS, cloudUsers);
+            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "users" } }));
+        }, err => this.handleCloudListenerError("users", err));
+        this.unsubscribers.push(usersUnsub);
+    },
+
+    // Đảm bảo đã có danh sách thành viên (chỉ tốn 1 lượt đọc từ members_bundle)
+    async ensureMembersLoaded(timeoutMs = 5000) {
+        if (!this.firestore || !this.isCloudReady) return false;
+        if (this.syncedCollections.has("members")) return true;
+        try {
+            const doc = await Promise.race([
+                this.firestore.collection("app_cache").doc("members_bundle").get(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("MEMBERS_TIMEOUT")), timeoutMs))
+            ]);
+            if (doc.exists && doc.data() && Array.isArray(doc.data().items)) {
+                this.set(CONFIG.STORAGE_KEYS.MEMBERS, doc.data().items);
+                this.syncedCollections.add("members");
+                return true;
+            }
+            return await this.fallbackLoadMembersCollection(false);
+        } catch (e) {
+            console.warn("Không thể tải nhanh members_bundle:", e);
+            return false;
+        }
+    },
+
+    // Tải đúng 1 tài khoản theo tên đăng nhập (1-2 lượt đọc thay vì tải cả bảng users)
+    async fetchUserFromCloud(userName, timeoutMs = 5000) {
+        if (!this.firestore || !this.isCloudReady || !userName) return null;
+        const clean = String(userName).trim();
+        const lower = clean.toLowerCase();
+        try {
+            const queries = [this.firestore.collection("users").where("userName", "==", clean).get()];
+            if (lower !== clean) {
+                queries.push(this.firestore.collection("users").where("userName", "==", lower).get());
+            }
+            const snaps = await Promise.race([
+                Promise.all(queries),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("USER_FETCH_TIMEOUT")), timeoutMs))
+            ]);
+
+            let matchedUser = null;
+            snaps.forEach(snap => {
+                snap.forEach(doc => {
+                    if (!matchedUser) matchedUser = doc.data();
                 });
-
-                // Nếu là registrations và vẫn còn bản ghi cục bộ đang chờ đồng bộ, giữ lại giá trị mới nhất cục bộ để không bị ghi đè ngược
-                let finalData = cloudData;
-                if (col.name === "registrations") {
-                    finalData = this.mergePendingRegistrations(cloudData);
-                }
-
-                // Lưu vào cache
-                this.set(col.key, finalData);
-
-                // Bắn sự kiện để giao diện cập nhật ngay lập tức nếu người dùng đang xem
-                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: col.name } }));
-            }, err => {
-                console.warn(`Lỗi lắng nghe Firestore collection [${col.name}]:`, err);
-                const msg = String(err && err.message || "");
-                if (err && (err.code === "resource-exhausted" || msg.includes("Quota"))) {
-                    this.lastCloudError = "resource-exhausted";
-                    this.updateCloudStatusBadge(false, "⚠️ Cloud hết hạn mức hôm nay (đợi sau 15h)");
-                } else if (err && err.code === "permission-denied") {
-                    this.lastCloudError = "permission-denied";
-                    this.updateCloudStatusBadge(false, "🔒 Cloud bị từ chối quyền ghi");
-                }
             });
 
-            this.unsubscribers.push(unsub);
-        });
+            if (matchedUser) {
+                const users = this.getUsers();
+                const idx = users.findIndex(u =>
+                    (matchedUser.id && u.id === matchedUser.id) ||
+                    (u.userName && u.userName.toLowerCase() === matchedUser.userName.toLowerCase())
+                );
+                if (idx >= 0) users[idx] = matchedUser;
+                else users.push(matchedUser);
+                this.set(CONFIG.STORAGE_KEYS.USERS, users);
+                return matchedUser;
+            }
+        } catch (e) {
+            console.warn("Lỗi truy vấn tài khoản đơn lẻ trên Firestore:", e);
+        }
+        return null;
+    },
+
+    // Hợp nhất các bản ghi đăng ký mới tải theo nhu cầu vào cache cục bộ
+    mergeRegistrationsIntoLocal(newDocs) {
+        if (!Array.isArray(newDocs) || newDocs.length === 0) return;
+        const map = new Map();
+        this.getRegistrations().forEach(r => map.set(this.getRegistrationDocKey(r), r));
+        newDocs.forEach(r => map.set(this.getRegistrationDocKey(r), r));
+        const merged = this.mergePendingRegistrations(Array.from(map.values()));
+        this.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, merged);
+    },
+
+    // Tải đăng ký cơm của 1 ngày trong quá khứ theo nhu cầu (chỉ tải 1 lần mỗi ngày)
+    async ensureDateRegistrationsLoaded(dateStr) {
+        if (!this.firestore || !this.isCloudReady || !dateStr) return;
+        const todayStr = this.getSyncMinDateString(0);
+        if (dateStr >= todayStr || this.loadedPastDates.has(dateStr)) return;
+        this.loadedPastDates.add(dateStr);
+
+        try {
+            const snap = await this.firestore.collection("registrations").where("mealDate", "==", dateStr).get();
+            const docs = [];
+            snap.forEach(doc => docs.push(doc.data()));
+            if (docs.length > 0) {
+                this.mergeRegistrationsIntoLocal(docs);
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "registrations" } }));
+            }
+        } catch (e) {
+            this.loadedPastDates.delete(dateStr);
+            this.handleCloudListenerError("registrations-past-date", e);
+        }
+    },
+
+    // Tải toàn bộ lịch sử đăng ký của riêng 1 thành viên khi mở tab "Lịch sử của tôi"
+    async ensureMemberRegistrationsLoaded(memberId) {
+        const numId = Number(memberId);
+        if (!this.firestore || !this.isCloudReady || !numId || this.loadedMemberHistoryIds.has(numId)) return;
+        this.loadedMemberHistoryIds.add(numId);
+
+        try {
+            const snap = await this.firestore.collection("registrations").where("memberId", "==", numId).get();
+            const docs = [];
+            snap.forEach(doc => docs.push(doc.data()));
+            if (docs.length > 0) {
+                this.mergeRegistrationsIntoLocal(docs);
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "registrations" } }));
+            }
+        } catch (e) {
+            this.loadedMemberHistoryIds.delete(numId);
+            this.handleCloudListenerError("registrations-member-history", e);
+        }
+    },
+
+    // Chỉ tải lịch sử can thiệp (histories) cho đúng ngày Admin đang xem
+    async ensureDateHistoriesLoaded(dateStr) {
+        if (!this.firestore || !this.isCloudReady || !dateStr || this.loadedHistoryDates.has(dateStr)) return;
+        this.loadedHistoryDates.add(dateStr);
+
+        try {
+            const snap = await this.firestore.collection("histories").where("mealDate", "==", dateStr).get();
+            const docs = [];
+            snap.forEach(doc => docs.push(doc.data()));
+            if (docs.length > 0) {
+                const map = new Map();
+                this.getHistories().forEach(h => map.set(String(h.id), h));
+                docs.forEach(h => map.set(String(h.id), h));
+                this.set(CONFIG.STORAGE_KEYS.HISTORIES, Array.from(map.values()));
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "histories" } }));
+            }
+        } catch (e) {
+            this.loadedHistoryDates.delete(dateStr);
+            this.handleCloudListenerError("histories-date", e);
+        }
     },
 
     // Đẩy dữ liệu một collection lên Firestore (tự động chia batch <= 450 bản ghi để không vượt giới hạn 500 của Firestore)
@@ -488,10 +694,15 @@ const DB = {
                 console.warn("Không thể truy vấn users theo memberId:", e);
             }
 
-            // 3. Cập nhật lại mã (code 1..N) cho các thành viên còn lại trong cùng batch
+            // 3. Cập nhật lại mã (code 1..N) cho các thành viên còn lại và bản gộp members_bundle trong cùng batch
             reindexedMembers.forEach(m => {
                 const ref = this.firestore.collection("members").doc(`member_${m.id}`);
                 ops.push({ type: "set", ref, data: m });
+            });
+            ops.push({
+                type: "set",
+                ref: this.firestore.collection("app_cache").doc("members_bundle"),
+                data: { items: reindexedMembers, updatedAt: Date.now() }
             });
 
             // 4. Thu thập registrations liên quan
@@ -551,6 +762,7 @@ const DB = {
             return;
         }
         await this.pushCollectionToCloud("members", this.getMembers());
+        await this.saveMembersBundleToCloud(this.getMembers());
         await this.pushCollectionToCloud("users", this.getUsers());
         await this.pushCollectionToCloud("registrations", this.getRegistrations());
         await this.pushCollectionToCloud("histories", this.getHistories());

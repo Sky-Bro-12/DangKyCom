@@ -582,6 +582,10 @@ renderMealHistory() {
     const member = AuthService.getCurrentMember();
     if (!member) return;
 
+    if (typeof DB !== "undefined" && DB.isCloudReady) {
+        DB.ensureMemberRegistrationsLoaded(member.id);
+    }
+
     const filterDate = document.getElementById("historyFilterDate").value || null;
     const histories = MealService.getMemberHistory(member.id, filterDate);
 
@@ -608,6 +612,10 @@ renderMealHistory() {
 renderAdminMeals(dateStr) {
     this.activeAdminDate = dateStr || TimeSimulator.getTodayString();
     document.getElementById("adminMealDate").value = this.activeAdminDate;
+
+    if (typeof DB !== "undefined" && DB.isCloudReady) {
+        DB.ensureDateRegistrationsLoaded(this.activeAdminDate);
+    }
 
     const registrations = AdminService.getRegistrationsByDate(this.activeAdminDate);
     const tbody = document.getElementById("adminMealTableBody");
@@ -688,6 +696,10 @@ renderAdminHistory(dateStr) {
     const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
     document.getElementById("adminHistoryDate").value = targetDate;
 
+    if (typeof DB !== "undefined" && DB.isCloudReady) {
+        DB.ensureDateHistoriesLoaded(targetDate);
+    }
+
     const histories = AdminService.getHistories(targetDate);
     const tbody = document.getElementById("adminHistoryTableBody");
 
@@ -754,6 +766,10 @@ renderAdminStats(dateStr) {
     const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
     document.getElementById("adminStatsDate").value = targetDate;
 
+    if (typeof DB !== "undefined" && DB.isCloudReady) {
+        DB.ensureDateRegistrationsLoaded(targetDate);
+    }
+
     const { priestStats, memberStats } = AdminService.getRoleStatisticsBundle(targetDate);
 
     // 1. Bảng thống kê riêng cho vai trò CHA (Phía trên)
@@ -792,6 +808,10 @@ handleExportStatsCsv() {
 renderPublicStats(dateStr) {
     const targetDate = dateStr || this.activePublicStatsDate || TimeSimulator.getTodayString();
     this.activePublicStatsDate = targetDate;
+
+    if (typeof DB !== "undefined" && DB.isCloudReady) {
+        DB.ensureDateRegistrationsLoaded(targetDate);
+    }
 
     const dateInput = document.getElementById("publicStatsDate");
     if (dateInput) dateInput.value = targetDate;
@@ -1293,6 +1313,10 @@ renderAdminReminders(dateStr, mealTypeId) {
     this.activeAdminReminderDate = targetDate;
     this.activeAdminReminderMealType = targetMeal;
 
+    if (typeof DB !== "undefined" && DB.isCloudReady) {
+        DB.ensureDateRegistrationsLoaded(targetDate);
+    }
+
     const dateInput = document.getElementById("adminReminderDate");
     if (dateInput) dateInput.value = targetDate;
 
@@ -1617,6 +1641,9 @@ checkAndTriggerBrowserReminders(now) {
 // 9. MÀN HÌNH QUẢN LÝ THÀNH VIÊN
 // ==========================================
 renderAdminMembers() {
+    if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.isAdmin()) {
+        DB.ensureUsersSyncStarted();
+    }
     const members = MemberService.getAllMembers();
     const tbody = document.getElementById("membersTableBody");
     if (!tbody) return;
@@ -1874,6 +1901,9 @@ executePermanentDeleteMember() {
 // 10. MÀN HÌNH CẤP TÀI KHOẢN
 // ==========================================
 renderAdminAccounts() {
+    if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.isAdmin()) {
+        DB.ensureUsersSyncStarted();
+    }
     const selectMember = document.getElementById("accountMemberSelect");
     const availableMembers = MemberService.getMembersWithoutAccount();
 
