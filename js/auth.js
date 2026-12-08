@@ -34,7 +34,8 @@ const AuthService = {
             if (!member || !member.isActive) {
                 return {
                     success: false,
-                    message: "Tài khoản thuộc thành viên đã ngừng hoạt động!"
+                    isLocked: true,
+                    message: "Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa."
                 };
             }
             if (member.role) {

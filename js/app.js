@@ -63,6 +63,10 @@ const App = {
         // Lắng nghe dữ liệu đồng bộ từ Google Cloud Firestore (cập nhật thông minh tránh gián đoạn thao tác)
         window.addEventListener("cloud-data-updated", (e) => {
             const col = e && e.detail ? e.detail.collection : null;
+            if (col === "members" && AuthService.isMember() && !AuthService.getCurrentMember()) {
+                this.handleLockedSessionLogout();
+                return;
+            }
             if (this.currentView === "login") return;
             if (document.querySelector(".modal.show")) return;
 
@@ -315,8 +319,24 @@ const App = {
     // ==========================================
     renderLogin() {
         const form = document.getElementById("loginForm");
+        const errorAlert = document.getElementById("loginErrorAlert");
+        if (errorAlert) {
+            if (this.pendingLoginError) {
+                errorAlert.textContent = this.pendingLoginError;
+                errorAlert.classList.remove("d-none");
+                this.pendingLoginError = null;
+            } else {
+                errorAlert.classList.add("d-none");
+                errorAlert.textContent = "";
+            }
+        }
+
         form.onsubmit = async (e) => {
             e.preventDefault();
+            if (errorAlert) {
+                errorAlert.classList.add("d-none");
+                errorAlert.textContent = "";
+            }
             const username = document.getElementById("loginUsername").value;
             const password = document.getElementById("loginPassword").value;
             const submitBtn = form.querySelector('button[type="submit"]');
@@ -337,6 +357,10 @@ const App = {
                         window.location.hash = "#meal-register";
                     }
                 } else {
+                    if (errorAlert) {
+                        errorAlert.textContent = result.message;
+                        errorAlert.classList.remove("d-none");
+                    }
                     App.showToast(result.message, "danger");
                 }
             } finally {
@@ -346,6 +370,14 @@ const App = {
                 }
             }
         };
+    },
+
+    handleLockedSessionLogout() {
+        const lockedMsg = "Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa.";
+        this.pendingLoginError = lockedMsg;
+        AuthService.logout();
+        this.showToast(lockedMsg, "danger");
+        window.location.hash = "#login";
     },
 
     // quickLogin đã được loại bỏ để tăng cường bảo mật
@@ -360,7 +392,12 @@ const App = {
     // ==========================================
     renderMealRegister(dateStr) {
         const member = AuthService.getCurrentMember();
-        if (!member) return;
+        if (!member) {
+            if (AuthService.isMember() && DB.getMembers().length > 0) {
+                this.handleLockedSessionLogout();
+            }
+            return;
+        }
 
         this.activeMealDate = dateStr || TimeSimulator.getTodayString();
         const dateInput = document.getElementById("mealRegisterDate");
