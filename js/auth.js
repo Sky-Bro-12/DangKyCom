@@ -27,15 +27,14 @@ const AuthService = {
             };
         }
 
-        // Nếu là thành viên, kiểm tra thành viên còn hoạt động không và đồng bộ vai trò
+        // Nếu là thành viên, kiểm tra còn tồn tại và đồng bộ vai trò (tài khoản bị khóa vẫn đăng nhập bình thường)
         let resolvedRole = normalizeMemberRole(user.role);
         if (user.memberId) {
             const member = DB.getMembers().find(m => Number(m.id) === Number(user.memberId));
-            if (!member || !member.isActive) {
+            if (!member) {
                 return {
                     success: false,
-                    isLocked: true,
-                    message: "Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa."
+                    message: "Tài khoản không còn tồn tại trong danh sách thành viên!"
                 };
             }
             if (member.role) {
@@ -100,7 +99,7 @@ const AuthService = {
         return DB.get(CONFIG.STORAGE_KEYS.CURRENT_USER, null);
     },
 
-    // Lấy thông tin thành viên liên kết với người dùng hiện tại (luôn đối chiếu lại user mới nhất để tránh lệch memberId)
+    // Lấy thông tin thành viên liên kết với người dùng hiện tại (bao gồm cả trường hợp tài khoản đang bị khóa)
     getCurrentMember() {
         const user = this.getCurrentUser();
         if (!user) return null;
@@ -111,7 +110,7 @@ const AuthService = {
         );
         const resolvedMemberId = latestUser ? latestUser.memberId : user.memberId;
         if (!resolvedMemberId) return null;
-        return DB.getMembers().find(m => Number(m.id) === Number(resolvedMemberId) && m.isActive) || null;
+        return DB.getMembers().find(m => Number(m.id) === Number(resolvedMemberId)) || null;
     },
 
     // Kiểm tra đã đăng nhập chưa

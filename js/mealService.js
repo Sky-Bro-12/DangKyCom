@@ -139,6 +139,15 @@ const MealService = {
             return { success: false, errors: ["Thông tin thành viên không hợp lệ!"], changedItems: [] };
         }
 
+        const targetMember = DB.getMembers().find(m => Number(m.id) === Number(memberId));
+        if (!targetMember || !targetMember.isActive) {
+            return {
+                success: false,
+                errors: ["Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa."],
+                changedItems: []
+            };
+        }
+
         const todayStr = TimeSimulator.getTodayString();
         const selectedDate = new Date(dateStr + "T00:00:00");
         const todayDate = new Date(todayStr + "T00:00:00");

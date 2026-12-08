@@ -63,8 +63,8 @@ const App = {
         // Lắng nghe dữ liệu đồng bộ từ Google Cloud Firestore (cập nhật thông minh tránh gián đoạn thao tác)
         window.addEventListener("cloud-data-updated", (e) => {
             const col = e && e.detail ? e.detail.collection : null;
-            if (col === "members" && AuthService.isMember() && !AuthService.getCurrentMember()) {
-                this.handleLockedSessionLogout();
+            if (col === "members" && AuthService.isMember()) {
+                this.refreshCurrentView();
                 return;
             }
             if (this.currentView === "login") return;
@@ -299,7 +299,11 @@ const App = {
         navbarNav.innerHTML = navLinksHtml;
 
         const roleInfo = getRoleInfo(currentUser.role);
-        const roleBadge = `<span class="badge ${roleInfo.badgeClass} ms-2">${roleInfo.icon} ${roleInfo.label}</span>`;
+        const currentMember = AuthService.isMember() ? AuthService.getCurrentMember() : null;
+        const lockedNavBadge = (currentMember && !currentMember.isActive)
+            ? '<span class="badge bg-danger ms-1">🔒 Đã khóa</span>'
+            : "";
+        const roleBadge = `<span class="badge ${roleInfo.badgeClass} ms-2">${roleInfo.icon} ${roleInfo.label}</span>${lockedNavBadge}`;
 
         userNavInfo.innerHTML = `
             <div class="d-flex align-items-center text-white">
@@ -321,14 +325,8 @@ const App = {
         const form = document.getElementById("loginForm");
         const errorAlert = document.getElementById("loginErrorAlert");
         if (errorAlert) {
-            if (this.pendingLoginError) {
-                errorAlert.textContent = this.pendingLoginError;
-                errorAlert.classList.remove("d-none");
-                this.pendingLoginError = null;
-            } else {
-                errorAlert.classList.add("d-none");
-                errorAlert.textContent = "";
-            }
+            errorAlert.classList.add("d-none");
+            errorAlert.textContent = "";
         }
 
         form.onsubmit = async (e) => {
@@ -372,14 +370,6 @@ const App = {
         };
     },
 
-    handleLockedSessionLogout() {
-        const lockedMsg = "Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa.";
-        this.pendingLoginError = lockedMsg;
-        AuthService.logout();
-        this.showToast(lockedMsg, "danger");
-        window.location.hash = "#login";
-    },
-
     // quickLogin đã được loại bỏ để tăng cường bảo mật
     handleLogout() {
         AuthService.logout();
@@ -392,11 +382,28 @@ const App = {
     // ==========================================
     renderMealRegister(dateStr) {
         const member = AuthService.getCurrentMember();
-        if (!member) {
-            if (AuthService.isMember() && DB.getMembers().length > 0) {
-                this.handleLockedSessionLogout();
+        if (!member) return;
+
+        const isAccountLocked = !member.isActive;
+        const lockedAlertEl = document.getElementById("mealRegisterLockedAlert");
+        const saveBtn = document.getElementById("mealRegisterSaveBtn");
+
+        if (lockedAlertEl) {
+            if (isAccountLocked) {
+                lockedAlertEl.innerHTML = `
+                    <div class="fs-6">🔒 Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa.</div>
+                    <div class="small fw-normal mt-1">Tài khoản bị khóa không thể đăng ký cơm và không được tính vào thống kê suất ăn.</div>
+                `;
+                lockedAlertEl.classList.remove("d-none");
+            } else {
+                lockedAlertEl.classList.add("d-none");
+                lockedAlertEl.innerHTML = "";
             }
-            return;
+        }
+
+        if (saveBtn) {
+            saveBtn.disabled = isAccountLocked;
+            saveBtn.innerHTML = isAccountLocked ? "🔒 TÀI KHOẢN ĐÃ BỊ KHÓA" : "💾 XÁC NHẬN ĐĂNG KÝ";
         }
 
         this.activeMealDate = dateStr || TimeSimulator.getTodayString();
@@ -421,8 +428,8 @@ const App = {
 
         document.getElementById("memberDisplayName").textContent = member.fullName;
 
-        // Render thông báo nhắc nhở
-        const reminders = MealService.getReminders(member.id, this.activeMealDate);
+        // Render thông báo nhắc nhở (chỉ hiển thị khi tài khoản đang hoạt động)
+        const reminders = isAccountLocked ? [] : MealService.getReminders(member.id, this.activeMealDate);
         const reminderContainer = document.getElementById("mealRemindersAlert");
         if (reminders.length > 0) {
             const hasUrgent = reminders.some(r => r.isUrgent);
@@ -478,9 +485,12 @@ const App = {
                 : CONFIG.MEAL_STATUS.ON_TIME.id;
 
             const isExpired = check.isExpired;
-            const statusBadge = isExpired
-                ? `<span class="badge bg-danger">🔒 Đã khóa (${meal.deadline})</span>`
-                : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}">Khóa ${meal.deadline}</span>`;
+            const isDisabled = isExpired || isAccountLocked;
+            const statusBadge = isAccountLocked
+                ? `<span class="badge bg-danger">🔒 Đã bị khóa</span>`
+                : (isExpired
+                    ? `<span class="badge bg-danger">🔒 Đã khóa (${meal.deadline})</span>`
+                    : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}">Khóa ${meal.deadline}</span>`);
 
             const cardHtml = `
                 <div class="col-md-4 mb-3">
@@ -495,31 +505,31 @@ const App = {
                             </p>
 
                             <div class="form-check p-0">
-                                <label class="meal-radio-label ${isExpired ? "disabled" : ""}">
+                                <label class="meal-radio-label ${isDisabled ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.ON_TIME.id}"
                                            ${effectiveStatus === CONFIG.MEAL_STATUS.ON_TIME.id ? "checked" : ""}
-                                           ${isExpired ? "disabled" : ""}>
+                                           ${isDisabled ? "disabled" : ""}>
                                     <span>🍚 Ăn đúng giờ (Mặc định)</span>
                                 </label>
                             </div>
 
                             <div class="form-check p-0">
-                                <label class="meal-radio-label ${isExpired ? "disabled" : ""}">
+                                <label class="meal-radio-label ${isDisabled ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.AFTER_MEAL.id}"
                                            ${effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? "checked" : ""}
-                                           ${isExpired ? "disabled" : ""}>
+                                           ${isDisabled ? "disabled" : ""}>
                                     <span>🍲 Ăn sau</span>
                                 </label>
                             </div>
 
                             <div class="form-check p-0">
-                                <label class="meal-radio-label ${isExpired ? "disabled" : ""}">
+                                <label class="meal-radio-label ${isDisabled ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.NO_MEAL.id}"
                                            ${effectiveStatus === CONFIG.MEAL_STATUS.NO_MEAL.id ? "checked" : ""}
-                                           ${isExpired ? "disabled" : ""}>
+                                           ${isDisabled ? "disabled" : ""}>
                                     <span>❌ Không ăn</span>
                                 </label>
                             </div>
@@ -544,6 +554,11 @@ handleDateChange(newDate) {
 async saveMealRegistration() {
     const member = AuthService.getCurrentMember();
     if (!member) return;
+
+    if (!member.isActive) {
+        this.showToast("Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa.", "danger");
+        return;
+    }
 
     const dateStr = document.getElementById("mealRegisterDate").value;
 
