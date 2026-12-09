@@ -17,8 +17,10 @@ const DB = {
     isUsersSyncActive: false,
     isMembersFallbackActive: false,
     isMutatingCloud: false,
+    isCleaningOldHistory: false,
     lastCloudError: null,
     PENDING_REGS_KEY: "meal_app_pending_registrations",
+    LAST_AUTO_CLEANUP_KEY: "meal_app_last_auto_cleanup_date",
 
     // ==========================================
     // 1. TẦNG BỘ NHỚ ĐỆM CỤC BỘ (LOCAL CACHE)
@@ -321,6 +323,9 @@ const DB = {
             window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "users" } }));
         }, err => this.handleCloudListenerError("users", err));
         this.unsubscribers.push(usersUnsub);
+
+        // Chạy dọn tự động lịch sử > 1 tháng (tối đa 1 lần/ngày khi Admin mở trang)
+        this.runAutoCleanupIfDue();
     },
 
     // Đảm bảo đã có danh sách thành viên (chỉ tốn 1 lượt đọc từ members_bundle)
@@ -665,6 +670,154 @@ const DB = {
         } catch (e) {
             console.warn("Lỗi khi đồng bộ lại hàng đợi đăng ký cơm:", e);
         }
+    },
+
+    // Tính ngày giới hạn giữ lại lịch sử (mặc định lùi đúng 1 tháng so với hôm nay, giữ nguyên các ngày >= mốc này)
+    getHistoryRetentionCutoffDate(monthsBack = 1) {
+        const base = typeof TimeSimulator !== "undefined" ? TimeSimulator.now() : new Date();
+        const target = new Date(base.getFullYear(), base.getMonth() - monthsBack, base.getDate());
+        const expectedMonth = (base.getMonth() - monthsBack + 12) % 12;
+        if (target.getMonth() !== expectedMonth) {
+            target.setDate(0);
+        }
+        const y = target.getFullYear();
+        const m = String(target.getMonth() + 1).padStart(2, "0");
+        const day = String(target.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+    },
+
+    // Dọn dẹp toàn bộ lịch sử đăng ký cơm (registrations) và nhật ký can thiệp (histories) cũ hơn N tháng (mặc định > 1 tháng)
+    async cleanupOldHistoryData(monthsBack = 1) {
+        if (this.isCleaningOldHistory) {
+            return { success: false, busy: true, message: "Đang tiến hành dọn dẹp dữ liệu, vui lòng chờ..." };
+        }
+
+        const cutoffDate = this.getHistoryRetentionCutoffDate(monthsBack);
+        const todayStr = this.getSyncMinDateString(0);
+        this.isCleaningOldHistory = true;
+
+        try {
+            // 1. Dọn dữ liệu cũ trong LocalStorage cache
+            const currentRegs = this.getRegistrations();
+            const keptRegs = currentRegs.filter(r => !r.mealDate || r.mealDate >= cutoffDate);
+            const localRemovedRegs = currentRegs.length - keptRegs.length;
+            if (localRemovedRegs > 0) {
+                this.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, keptRegs);
+            }
+
+            const currentHistories = this.getHistories();
+            const keptHistories = currentHistories.filter(h => !h.mealDate || h.mealDate >= cutoffDate);
+            const localRemovedHists = currentHistories.length - keptHistories.length;
+            if (localRemovedHists > 0) {
+                this.set(CONFIG.STORAGE_KEYS.HISTORIES, keptHistories);
+            }
+
+            const pending = this.getPendingRegistrations();
+            const keptPending = pending.filter(p => !p.mealDate || p.mealDate >= cutoffDate);
+            if (keptPending.length !== pending.length) {
+                this.set(this.PENDING_REGS_KEY, keptPending);
+            }
+
+            Array.from(this.loadedPastDates).forEach(d => {
+                if (d < cutoffDate) this.loadedPastDates.delete(d);
+            });
+            Array.from(this.loadedHistoryDates).forEach(d => {
+                if (d < cutoffDate) this.loadedHistoryDates.delete(d);
+            });
+
+            // 2. Nếu có kết nối Cloud Firestore -> truy vấn & xóa batch các bản ghi mealDate < cutoffDate
+            let cloudDeletedRegs = 0;
+            let cloudDeletedHists = 0;
+
+            if (this.firestore && this.isCloudReady) {
+                const [regSnap, histSnap] = await Promise.all([
+                    this.firestore.collection("registrations").where("mealDate", "<", cutoffDate).get(),
+                    this.firestore.collection("histories").where("mealDate", "<", cutoffDate).get()
+                ]);
+
+                const deleteRefs = [];
+                regSnap.forEach(doc => {
+                    cloudDeletedRegs++;
+                    deleteRefs.push(doc.ref);
+                });
+                histSnap.forEach(doc => {
+                    cloudDeletedHists++;
+                    deleteRefs.push(doc.ref);
+                });
+
+                if (deleteRefs.length > 0) {
+                    this.isMutatingCloud = true;
+                    try {
+                        const CHUNK_SIZE = 450;
+                        for (let i = 0; i < deleteRefs.length; i += CHUNK_SIZE) {
+                            const batch = this.firestore.batch();
+                            deleteRefs.slice(i, i + CHUNK_SIZE).forEach(ref => batch.delete(ref));
+                            await batch.commit();
+                        }
+                    } finally {
+                        this.isMutatingCloud = false;
+                    }
+                }
+
+                try {
+                    localStorage.setItem(this.LAST_AUTO_CLEANUP_KEY, todayStr);
+                } catch (e) {}
+            }
+
+            const deletedRegistrations = (this.firestore && this.isCloudReady) ? cloudDeletedRegs : localRemovedRegs;
+            const deletedHistories = (this.firestore && this.isCloudReady) ? cloudDeletedHists : localRemovedHists;
+            const totalDeleted = deletedRegistrations + deletedHistories;
+
+            if ((totalDeleted > 0 || localRemovedRegs > 0 || localRemovedHists > 0) && typeof window !== "undefined" && window.dispatchEvent) {
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "registrations" } }));
+            }
+
+            return {
+                success: true,
+                cutoffDate,
+                deletedRegistrations,
+                deletedHistories,
+                totalDeleted,
+                cloudSynced: Boolean(this.firestore && this.isCloudReady)
+            };
+        } catch (e) {
+            console.warn("Lỗi khi dọn dẹp dữ liệu lịch sử cũ hơn 1 tháng:", e);
+            return {
+                success: false,
+                cutoffDate,
+                deletedRegistrations: 0,
+                deletedHistories: 0,
+                totalDeleted: 0,
+                error: e,
+                message: "Không thể dọn dữ liệu trên Cloud lúc này. Vui lòng thử lại sau!"
+            };
+        } finally {
+            this.isCleaningOldHistory = false;
+        }
+    },
+
+    // Chạy tự động tối đa 1 lần/ngày khi Admin đăng nhập để không tốn lượt đọc ở các lần F5 trong ngày
+    async runAutoCleanupIfDue() {
+        if (!this.firestore || !this.isCloudReady) return null;
+        if (typeof AuthService !== "undefined" && typeof AuthService.isAdmin === "function" && !AuthService.isAdmin()) {
+            return null;
+        }
+        if (this.lastCloudError === "resource-exhausted" || this.lastCloudError === "permission-denied") {
+            return null;
+        }
+
+        const todayStr = this.getSyncMinDateString(0);
+        try {
+            if (localStorage.getItem(this.LAST_AUTO_CLEANUP_KEY) === todayStr) {
+                return { skipped: true };
+            }
+        } catch (e) {}
+
+        const res = await this.cleanupOldHistoryData(1);
+        if (res && res.success && res.totalDeleted > 0) {
+            console.log(`🧹 Đã tự động dọn ${res.totalDeleted} bản ghi lịch sử cũ trước ${res.cutoffDate}.`);
+        }
+        return res;
     },
 
     // Xóa vĩnh viễn dữ liệu thành viên trên Cloud Firestore và cập nhật lại danh sách thành viên còn lại trong cùng 1 batch nguyên tử

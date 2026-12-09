@@ -1115,6 +1115,14 @@ renderAdminHistory(dateStr) {
     const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
     document.getElementById("adminHistoryDate").value = targetDate;
 
+    const noteEl = document.getElementById("adminHistoryRetentionNote");
+    if (noteEl && typeof DB !== "undefined" && typeof DB.getHistoryRetentionCutoffDate === "function") {
+        const cutoff = DB.getHistoryRetentionCutoffDate(1);
+        const parts = cutoff.split("-");
+        const cutoffDisplay = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : cutoff;
+        noteEl.textContent = `Tự động dọn (1 lần/ngày khi Admin mở) các bản ghi cũ hơn 1 tháng (trước ngày ${cutoffDisplay}).`;
+    }
+
     if (typeof DB !== "undefined" && DB.isCloudReady) {
         DB.ensureDateHistoriesLoaded(targetDate);
     }
@@ -1143,6 +1151,50 @@ renderAdminHistory(dateStr) {
             </tr>
         `;
     }).join("");
+},
+
+async handleCleanupOldHistory(btnEl) {
+    if (!AuthService.isAdmin()) {
+        this.showToast("Chỉ tài khoản Admin mới có quyền dọn lịch sử cũ!", "danger");
+        return;
+    }
+
+    const cutoff = DB.getHistoryRetentionCutoffDate(1);
+    const parts = cutoff.split("-");
+    const cutoffDisplay = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : cutoff;
+
+    if (!confirm(`Xác nhận dọn dẹp toàn bộ lịch sử đăng ký cơm và nhật ký can thiệp cũ hơn 1 tháng (trước ngày ${cutoffDisplay}) của tất cả thành viên?\n\nDữ liệu từ ngày ${cutoffDisplay} trở về sau vẫn được giữ nguyên.`)) {
+        return;
+    }
+
+    const originalHtml = btnEl ? btnEl.innerHTML : "";
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = "⏳ Đang dọn dữ liệu cũ...";
+    }
+
+    try {
+        const res = await DB.cleanupOldHistoryData(1);
+        if (!res.success) {
+            this.showToast(res.message || "Không thể dọn dữ liệu cũ lúc này!", "danger");
+            return;
+        }
+
+        if (res.totalDeleted === 0) {
+            this.showToast(`ℹ️ Không có dữ liệu nào cũ hơn 1 tháng (trước ngày ${cutoffDisplay}) cần xóa.`, "info");
+        } else {
+            this.showToast(
+                `✅ Đã xóa ${res.deletedRegistrations} bản ghi đăng ký cơm và ${res.deletedHistories} log can thiệp cũ hơn 1 tháng (trước ${cutoffDisplay})!`,
+                "success"
+            );
+            this.refreshCurrentView();
+        }
+    } finally {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = originalHtml || "🧹 Dọn Lịch Sử Cũ (&gt; 1 Tháng)";
+        }
+    }
 },
 
 // ==========================================

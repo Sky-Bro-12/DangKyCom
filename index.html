@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261209-6">
+    <link rel="stylesheet" href="css/style.css?v=20261209-7">
 </head>
 
 <body>
@@ -444,11 +444,20 @@
 
             <div class="card shadow-sm mb-4">
                 <div class="card-body">
-                    <div class="row align-items-center">
+                    <div class="row align-items-center g-3">
                         <div class="col-md-4">
                             <label class="form-label fw-bold">Chọn ngày xem danh sách:</label>
                             <input type="date" id="adminMealDate" class="form-control"
                                 onchange="App.handleAdminDateChange(this.value)">
+                        </div>
+                        <div class="col-md-8 text-md-end">
+                            <button type="button" class="btn btn-outline-danger btn-sm fw-bold admin-cleanup-history-btn"
+                                onclick="App.handleCleanupOldHistory(this)">
+                                🧹 Dọn lịch sử cũ (&gt; 1 tháng)
+                            </button>
+                            <div class="small text-muted mt-1">
+                                Tự động dọn mỗi ngày khi Admin đăng nhập cho các dữ liệu quá 1 tháng.
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -556,11 +565,20 @@
 
             <div class="card shadow-sm mb-4">
                 <div class="card-body">
-                    <div class="row align-items-center">
+                    <div class="row align-items-center g-3">
                         <div class="col-md-4">
                             <label class="form-label fw-bold">Chọn ngày xem lịch sử:</label>
                             <input type="date" id="adminHistoryDate" class="form-control"
                                 onchange="App.renderAdminHistory(this.value)">
+                        </div>
+                        <div class="col-md-8 text-md-end">
+                            <button type="button" id="adminCleanupOldHistoryBtn" class="btn btn-outline-danger fw-bold admin-cleanup-history-btn"
+                                onclick="App.handleCleanupOldHistory(this)">
+                                🧹 Dọn Lịch Sử Cũ (&gt; 1 Tháng)
+                            </button>
+                            <div id="adminHistoryRetentionNote" class="small text-muted mt-1">
+                                Tự động dọn (1 lần/ngày khi Admin mở) toàn bộ lịch sử cũ hơn 1 tháng.
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1408,17 +1426,17 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261209-6"></script>
-    <script src="js/firebase-config.js?v=20261209-6"></script>
-    <script src="js/timeSimulator.js?v=20261209-6"></script>
-    <script src="js/db.js?v=20261209-6"></script>
-    <script src="js/auth.js?v=20261209-6"></script>
-    <script src="js/notificationService.js?v=20261209-6"></script>
-    <script src="js/mealService.js?v=20261209-6"></script>
-    <script src="js/adminService.js?v=20261209-6"></script>
-    <script src="js/memberService.js?v=20261209-6"></script>
-    <script src="js/scheduler.js?v=20261209-6"></script>
-    <script src="js/app.js?v=20261209-6"></script>
+    <script src="js/config.js?v=20261209-7"></script>
+    <script src="js/firebase-config.js?v=20261209-7"></script>
+    <script src="js/timeSimulator.js?v=20261209-7"></script>
+    <script src="js/db.js?v=20261209-7"></script>
+    <script src="js/auth.js?v=20261209-7"></script>
+    <script src="js/notificationService.js?v=20261209-7"></script>
+    <script src="js/mealService.js?v=20261209-7"></script>
+    <script src="js/adminService.js?v=20261209-7"></script>
+    <script src="js/memberService.js?v=20261209-7"></script>
+    <script src="js/scheduler.js?v=20261209-7"></script>
+    <script src="js/app.js?v=20261209-7"></script>
 </body>
 
 </html>
