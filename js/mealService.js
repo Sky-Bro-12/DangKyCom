@@ -348,23 +348,26 @@ const MealService = {
         };
     },
 
-    // Xác nhận tình trạng đã ăn / chưa ăn cho bữa đã báo Ăn sau (thực hiện được kể cả sau giờ khóa đăng ký, nhưng chỉ được đánh Đã ăn khi đã qua giờ ăn đúng giờ)
-    confirmAfterMealStatus(memberId, dateStr, mealType, hasEaten) {
+    // Xác nhận tình trạng đã ăn / chưa ăn cho bữa đã báo Ăn sau (thực hiện được kể cả sau giờ khóa đăng ký; mặc định chỉ được đánh Đã ăn sau giờ ăn đúng giờ, trừ khi Admin đánh hộ với bypassTimeCheck: true)
+    confirmAfterMealStatus(memberId, dateStr, mealType, hasEaten, options = {}) {
         if (!memberId || !dateStr) {
             return { success: false, changed: false, message: "Thông tin xác nhận không hợp lệ!" };
         }
 
+        const bypassTimeCheck = Boolean(options && options.bypassTimeCheck);
         const targetMember = DB.getMembers().find(m => Number(m.id) === Number(memberId));
         if (!targetMember || !targetMember.isActive) {
             return {
                 success: false,
                 changed: false,
-                message: "Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa."
+                message: bypassTimeCheck
+                    ? "Thành viên không tồn tại hoặc tài khoản đang bị khóa!"
+                    : "Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa."
             };
         }
 
         const nextConfirmed = Boolean(hasEaten);
-        if (nextConfirmed) {
+        if (nextConfirmed && !bypassTimeCheck) {
             const mealTimeCheck = this.canConfirmAfterMeal(dateStr, mealType);
             if (!mealTimeCheck.allowed) {
                 return {
@@ -398,6 +401,7 @@ const MealService = {
                 success: true,
                 changed: false,
                 record: existing,
+                memberName: targetMember.fullName,
                 message: nextConfirmed ? "Đã xác nhận: Đã ăn." : "Trạng thái hiện tại: Chưa ăn."
             };
         }
@@ -405,6 +409,9 @@ const MealService = {
         const nowIso = TimeSimulator.now().toISOString();
         existing.afterMealConfirmed = nextConfirmed;
         existing.afterMealConfirmedAt = nextConfirmed ? nowIso : null;
+        existing.afterMealConfirmedBy = nextConfirmed
+            ? (options && options.confirmedBy ? options.confirmedBy : targetMember.fullName)
+            : null;
 
         DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
 
@@ -412,6 +419,7 @@ const MealService = {
             success: true,
             changed: true,
             record: existing,
+            memberName: targetMember.fullName,
             message: nextConfirmed ? "✅ Đã xác nhận: Đã ăn cơm xong!" : "⏳ Đã cập nhật lại trạng thái: Chưa ăn."
         };
     },

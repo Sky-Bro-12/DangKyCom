@@ -991,7 +991,17 @@ renderAdminMeals(dateStr) {
                 <td>
                     <span class="badge ${r.statusInfo.badgeClass}">${r.statusInfo.name}</span>
                     ${Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
-                        ? `<span class="badge ${r.afterMealConfirmed ? "bg-success" : "bg-danger"} ms-1">${r.afterMealConfirmed ? "✅ Đã ăn" : "⏳ Chưa ăn"}</span>`
+                        ? `<span class="badge ${r.afterMealConfirmed ? "bg-success" : "bg-danger"} ms-1">${r.afterMealConfirmed ? "✅ Đã ăn" : "⏳ Chưa ăn"}</span>
+                           ${AuthService.isAdmin() ? `
+                                <div class="mt-1">
+                                    <button type="button"
+                                        class="btn btn-sm ${r.afterMealConfirmed ? "btn-outline-secondary" : "btn-outline-success"} py-0 px-2"
+                                        style="font-size: 0.75rem;"
+                                        onclick="App.handleAdminConfirmAfterMeal(${r.memberId}, '${r.mealDate}', ${r.mealType}, ${!r.afterMealConfirmed})">
+                                        ${r.afterMealConfirmed ? "⏳ Đổi Chưa ăn" : "✅ Đánh Đã ăn"}
+                                    </button>
+                                </div>
+                           ` : ""}`
                         : ""}
                 </td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || "Mặc định (Ăn đúng giờ)"}</td>
@@ -1003,6 +1013,42 @@ renderAdminMeals(dateStr) {
 handleAdminDateChange(newDate) {
     this.activeAdminDate = newDate;
     this.renderAdminMeals(newDate);
+},
+
+async handleAdminConfirmAfterMeal(memberId, dateStr, mealType, hasEaten) {
+    if (!AuthService.isAdmin()) {
+        this.showToast("Chỉ tài khoản Admin mới có quyền xác nhận ăn sau hộ thành viên!", "danger");
+        return;
+    }
+
+    const currentUser = AuthService.getCurrentUser();
+    const actorName = currentUser ? (currentUser.fullName || currentUser.userName) : "Quản Trị Viên";
+    const res = AdminService.confirmAfterMealForMember(memberId, dateStr, mealType, hasEaten, actorName);
+
+    if (!res.success) {
+        this.showToast(res.message, "danger");
+        return;
+    }
+
+    if (this.currentView === "admin-meals") {
+        this.renderAdminMeals(this.activeAdminDate || dateStr);
+    } else if (this.currentView === "admin-stats") {
+        this.renderAdminStats(this.activeAdminDate || dateStr);
+    } else if (this.currentView === "admin-reminders") {
+        this.renderAdminReminders(this.activeAdminReminderDate || dateStr, this.activeAdminReminderMealType);
+    }
+
+    if (!res.changed) {
+        this.showToast(res.message, "info");
+        return;
+    }
+
+    const cloudRes = await DB.saveRegistrationItemsToCloud([res.record]);
+    if (cloudRes && cloudRes.synced) {
+        this.showToast(res.message, hasEaten ? "success" : "warning");
+    } else {
+        this.showToast(`${res.message} (Đã lưu tạm trên máy, đang chờ đồng bộ)`, "warning");
+    }
 },
 
 // ==========================================
@@ -1316,6 +1362,7 @@ prepareStatsMembersData(targetDate) {
 
             list.push({
                 memberId: member.id,
+                mealDate: targetDate,
                 memberName: member.fullName,
                 role: normalizeMemberRole(member.role),
                 roleInfo: getRoleInfo(member.role),
@@ -1363,7 +1410,7 @@ filterAdminStatsMembersList() {
     this.renderAdminStatsMembersTable();
 },
 
-renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQuery, countBadgeId, tbodyId }) {
+renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQuery, countBadgeId, tbodyId, allowAdminAfterMealAction = false }) {
     if (!this.publicStatsAllMembers) return;
 
     let items = [...this.publicStatsAllMembers];
@@ -1424,7 +1471,17 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
             const eatenBadge = item.afterMealConfirmed
                 ? '<span class="badge bg-success ms-1">✅ Đã ăn</span>'
                 : '<span class="badge bg-danger ms-1">⏳ Chưa ăn</span>';
-            statusBadge = `<span class="badge bg-warning text-dark">⏳ Ăn sau</span>${eatenBadge}`;
+            const adminBtn = (allowAdminAfterMealAction && AuthService.isAdmin() && item.mealDate)
+                ? `<div class="mt-1">
+                        <button type="button"
+                            class="btn btn-sm ${item.afterMealConfirmed ? "btn-outline-secondary" : "btn-outline-success"} py-0 px-2"
+                            style="font-size: 0.75rem;"
+                            onclick="App.handleAdminConfirmAfterMeal(${item.memberId}, '${item.mealDate}', ${item.mealType}, ${!item.afterMealConfirmed})">
+                            ${item.afterMealConfirmed ? "⏳ Đổi Chưa ăn" : "✅ Đánh Đã ăn"}
+                        </button>
+                   </div>`
+                : "";
+            statusBadge = `<span class="badge bg-warning text-dark">⏳ Ăn sau</span>${eatenBadge}${adminBtn}`;
         } else if (item.status === CONFIG.MEAL_STATUS.NO_MEAL.id) {
             statusBadge = '<span class="badge bg-secondary">❌ Không ăn</span>';
         } else {
@@ -1466,7 +1523,8 @@ renderAdminStatsMembersTable() {
         statusFilter: this.publicStatsFilterStatus,
         searchQuery: this.publicStatsSearchQuery,
         countBadgeId: "adminDetailMemberListCount",
-        tbodyId: "adminDetailMembersTableBody"
+        tbodyId: "adminDetailMembersTableBody",
+        allowAdminAfterMealAction: AuthService.isAdmin()
     });
 },
 
@@ -1856,10 +1914,17 @@ renderAdminReminders(dateStr, mealTypeId) {
                     </td>
                     <td>${user ? `<code>${user.userName}</code>` : '<span class="badge bg-secondary">Chưa có</span>'}</td>
                     <td>
-                        <a href="#admin-override" class="btn btn-sm btn-outline-primary" 
+                        <a href="#admin-override" class="btn btn-sm btn-outline-primary w-100" 
                            onclick="App.prefillOverrideMember(${m.id}, '${targetDate}', ${targetMeal})">
                             ✏️ Đăng ký thay
                         </a>
+                        ${(Number(m.mealStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id && AuthService.isAdmin()) ? `
+                            <button type="button"
+                                class="btn btn-sm ${m.afterMealConfirmed ? "btn-outline-secondary" : "btn-success"} mt-1 w-100"
+                                onclick="App.handleAdminConfirmAfterMeal(${m.id}, '${targetDate}', ${targetMeal}, ${!m.afterMealConfirmed})">
+                                ${m.afterMealConfirmed ? "⏳ Đổi Chưa ăn" : "✅ Đánh Đã ăn"}
+                            </button>
+                        ` : ""}
                     </td>
                 </tr>
             `;

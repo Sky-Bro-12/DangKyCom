@@ -215,6 +215,32 @@ const AdminService = {
         };
     },
 
+    // Admin xác nhận "Đã ăn" / "Chưa ăn" hộ thành viên báo Ăn sau (được phép kể cả khi chưa đến giờ ăn đúng giờ)
+    confirmAfterMealForMember(memberId, dateStr, mealType, hasEaten, actorName = "Quản Trị Viên") {
+        if (typeof AuthService !== "undefined" && typeof AuthService.isAdmin === "function" && !AuthService.isAdmin()) {
+            return {
+                success: false,
+                changed: false,
+                message: "Chỉ tài khoản Admin mới có quyền xác nhận ăn sau hộ thành viên trước giờ ăn!"
+            };
+        }
+
+        const res = MealService.confirmAfterMealStatus(memberId, dateStr, mealType, hasEaten, {
+            bypassTimeCheck: true,
+            confirmedBy: actorName || "Quản Trị Viên"
+        });
+
+        if (res.success && res.changed) {
+            const mealInfo = getMealTypeInfo(Number(mealType));
+            const memberLabel = res.memberName || "thành viên";
+            res.message = Boolean(hasEaten)
+                ? `✅ Admin đã xác nhận "Đã ăn" ${mealInfo.name} hộ ${memberLabel}!`
+                : `⏳ Admin đã chuyển ${mealInfo.name} của ${memberLabel} về "Chưa ăn".`;
+        }
+
+        return res;
+    },
+
     // Lấy lịch sử đăng ký thay (Audit Log)
     getHistories(dateStr) {
         const histories = DB.getHistories().filter(h => h.mealDate === dateStr);
