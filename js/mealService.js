@@ -76,14 +76,32 @@ const MealService = {
             const reminderEndDate = new Date(todayDate);
             reminderEndDate.setHours(meal.reminderEndHour, meal.reminderEndMinute, 0, 0);
 
-            // Không nhắc nếu đã qua giờ kết thúc nhắc nhở (giờ ăn)
+            const currentReg = registrations.find(r => Number(r.mealType) === Number(meal.id));
+            const status = currentReg ? Number(currentReg.status) : CONFIG.MEAL_STATUS.ON_TIME.id;
+            const statusInfo = getMealStatusInfo(status);
+
+            // Nếu đã qua giờ ăn đúng giờ mà thành viên đăng ký Ăn sau vẫn chưa đánh "Đã ăn" -> nhắc ăn sớm & đánh "Đã ăn"
             if (now >= reminderEndDate) {
+                if (currentReg && status === CONFIG.MEAL_STATUS.AFTER_MEAL.id && !currentReg.afterMealConfirmed) {
+                    const shortMealName = String(meal.name || "").replace(/^Bữa\s+/i, "").toLowerCase();
+                    const overdueText = `Bạn chưa ăn bữa ${shortMealName} xin vui lòng ăn sớm nhất có thể và đánh vào mục 'đã ăn'`;
+                    reminders.push({
+                        mealId: meal.id,
+                        mealName: meal.name,
+                        mealTime: meal.mealTime,
+                        deadline: meal.deadline,
+                        isPastDeadline: true,
+                        isUrgent: true,
+                        isAfterMealPending: true,
+                        remainingSeconds: 0,
+                        remainingMinutes: 0,
+                        timeFormatted: "",
+                        plainText: overdueText,
+                        text: `<strong class="text-danger">🍽️ ${overdueText}</strong>`
+                    });
+                }
                 return;
             }
-
-            const currentReg = registrations.find(r => r.mealType === meal.id);
-            const status = currentReg ? currentReg.status : CONFIG.MEAL_STATUS.ON_TIME.id;
-            const statusInfo = getMealStatusInfo(status);
 
             const deadlineDate = new Date(todayDate);
             deadlineDate.setHours(meal.deadlineHour, meal.deadlineMinute, 0, 0);

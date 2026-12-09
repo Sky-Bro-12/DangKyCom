@@ -430,15 +430,24 @@ const App = {
         const reminderContainer = document.getElementById("mealRemindersAlert");
         if (reminders.length > 0) {
             const hasUrgent = reminders.some(r => r.isUrgent);
+            const hasOverdueAfterMeal = reminders.some(r => r.isAfterMealPending);
+            const hasUrgentDeadline = reminders.some(r => r.isUrgent && !r.isAfterMealPending);
             const notifPermission = NotificationService.getPermission();
             const showEnableNotifBtn = notifPermission === "default" || notifPermission === "prompt";
+
+            let alertTitle = "🔔 Nhắc nhở đăng ký cơm hôm nay:";
+            if (hasOverdueAfterMeal && hasUrgentDeadline) {
+                alertTitle = "🚨 CẢNH BÁO: SẮP HẾT HẠN ĐĂNG KÝ & BỮA ĂN SAU CHƯA ĐÁNH ĐÃ ĂN!";
+            } else if (hasOverdueAfterMeal) {
+                alertTitle = "🍽️ NHẮC NHỞ: BỮA ĂN SAU CHƯA ĐƯỢC ĐÁNH ĐÃ ĂN!";
+            } else if (hasUrgentDeadline) {
+                alertTitle = "🚨 CẢNH BÁO: SẮP HẾT HẠN ĐĂNG KÝ CƠM HÔM NAY!";
+            }
 
             reminderContainer.innerHTML = `
                 <div class="alert ${hasUrgent ? "alert-danger border-danger" : "alert-warning border-warning"} shadow-sm">
                     <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
-                        <h6 class="fw-bold mb-0">
-                            ${hasUrgent ? "🚨 CẢNH BÁO: SẮP HẾT HẠN ĐĂNG KÝ CƠM HÔM NAY!" : "🔔 Nhắc nhở đăng ký cơm hôm nay:"}
-                        </h6>
+                        <h6 class="fw-bold mb-0">${alertTitle}</h6>
                         ${showEnableNotifBtn ? `
                             <button class="btn btn-sm btn-outline-dark fw-bold mt-2 mt-md-0" onclick="App.enableBrowserNotifications()">
                                 🔔 Bật thông báo đẩy trên thiết bị này
@@ -448,7 +457,17 @@ const App = {
                         ` : "")}
                     </div>
                     <ul class="mb-0 ps-3">
-                        ${reminders.map(r => `<li class="my-1">${r.text}</li>`).join("")}
+                        ${reminders.map(r => `
+                            <li class="my-1">
+                                ${r.text}
+                                ${r.isAfterMealPending ? `
+                                    <button type="button" class="btn btn-sm btn-success py-0 px-2 ms-2"
+                                        onclick="App.handleConfirmAfterMeal('${this.activeMealDate}', ${r.mealId}, true)">
+                                        ✅ Đã ăn
+                                    </button>
+                                ` : ""}
+                            </li>
+                        `).join("")}
                     </ul>
                 </div>
             `;
@@ -2125,17 +2144,37 @@ updateLiveCountdowns() {
 },
 
 checkAndTriggerBrowserReminders(now) {
-    if (NotificationService.getPermission() !== "granted") return;
-
     const member = AuthService.getCurrentMember();
-    if (!member) return;
+    if (!member || !member.isActive) return;
 
     const todayStr = TimeSimulator.getTodayString();
     const reminders = MealService.getReminders(member.id, todayStr);
+    const hasPushPermission = NotificationService.getPermission() === "granted";
 
     reminders.forEach(r => {
+        if (r.isAfterMealPending) {
+            const toastKey = `after_meal_toast_${todayStr}_${member.id}_${r.mealId}`;
+            if (!this.notifiedMeals.has(toastKey)) {
+                this.notifiedMeals.add(toastKey);
+                this.showToast(`🍽️ ${r.plainText || r.text}`, "warning");
+            }
+
+            if (hasPushPermission) {
+                const pushKey = `after_meal_push_${todayStr}_${member.id}_${r.mealId}`;
+                if (!this.notifiedMeals.has(pushKey)) {
+                    this.notifiedMeals.add(pushKey);
+                    NotificationService.showBrowserNotification(
+                        `🍽️ Nhắc nhở ${r.mealName}!`,
+                        r.plainText || `Bạn chưa ăn ${r.mealName}, xin vui lòng ăn sớm nhất có thể và đánh vào mục 'đã ăn'`,
+                        { url: "meal-register" }
+                    );
+                }
+            }
+            return;
+        }
+
         // Nếu còn dưới 30 phút và chưa khóa và chưa bắn thông báo trong phiên này
-        if (r.isUrgent && !r.isPastDeadline) {
+        if (hasPushPermission && r.isUrgent && !r.isPastDeadline) {
             const notifyKey = `${todayStr}_${member.id}_${r.mealId}`;
             if (!this.notifiedMeals.has(notifyKey)) {
                 this.notifiedMeals.add(notifyKey);
