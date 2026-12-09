@@ -21,6 +21,7 @@ const AdminService = {
                 const status = (reg && reg.status !== null && reg.status !== undefined && Number(reg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
                     ? Number(reg.status)
                     : CONFIG.MEAL_STATUS.ON_TIME.id;
+                const isAfterMeal = status === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
 
                 results.push({
                     id: reg ? reg.id : `default_${dateStr}_${member.id}_${meal.id}`,
@@ -28,6 +29,8 @@ const AdminService = {
                     mealDate: dateStr,
                     mealType: meal.id,
                     status: status,
+                    afterMealConfirmed: isAfterMeal ? Boolean(reg && reg.afterMealConfirmed) : false,
+                    afterMealConfirmedAt: isAfterMeal && reg ? (reg.afterMealConfirmedAt || null) : null,
                     registeredAt: reg ? reg.registeredAt : null,
                     lateReason: reg ? reg.lateReason : null,
                     memberName: member.fullName,
@@ -145,16 +148,21 @@ const AdminService = {
         let updatedRegRecord = null;
 
         const registeredByName = actorName || "Quản Trị Viên";
+        const isNextAfterMeal = Number(newStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
         if (existingIndex >= 0) {
-            oldStatus = allRegistrations[existingIndex].status;
-            allRegistrations[existingIndex].memberId = Number(memberId);
-            allRegistrations[existingIndex].mealType = Number(mealType);
-            allRegistrations[existingIndex].status = Number(newStatus);
-            allRegistrations[existingIndex].registeredAt = nowIso;
-            allRegistrations[existingIndex].registeredBy = registeredByName;
-            allRegistrations[existingIndex].isOverride = true;
-            allRegistrations[existingIndex].lateReason = cleanReason;
-            updatedRegRecord = allRegistrations[existingIndex];
+            const existing = allRegistrations[existingIndex];
+            oldStatus = existing.status;
+            const keepConfirmed = isNextAfterMeal && Number(oldStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+            existing.memberId = Number(memberId);
+            existing.mealType = Number(mealType);
+            existing.status = Number(newStatus);
+            existing.registeredAt = nowIso;
+            existing.registeredBy = registeredByName;
+            existing.isOverride = true;
+            existing.afterMealConfirmed = keepConfirmed ? Boolean(existing.afterMealConfirmed) : false;
+            existing.afterMealConfirmedAt = keepConfirmed ? (existing.afterMealConfirmedAt || null) : null;
+            existing.lateReason = cleanReason;
+            updatedRegRecord = existing;
         } else {
             const newRegId = allRegistrations.length > 0 ?
                 Math.max(...allRegistrations.map(r => Number(r.id) || 0)) + 1 : 1;
@@ -168,6 +176,8 @@ const AdminService = {
                 registeredAt: nowIso,
                 registeredBy: registeredByName,
                 isOverride: true,
+                afterMealConfirmed: false,
+                afterMealConfirmedAt: null,
                 lateReason: cleanReason
             };
             allRegistrations.push(updatedRegRecord);
@@ -306,6 +316,8 @@ const AdminService = {
             return {
                 ...m,
                 mealStatus: st,
+                afterMealConfirmed: st === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? Boolean(reg && reg.afterMealConfirmed) : false,
+                afterMealConfirmedAt: st === CONFIG.MEAL_STATUS.AFTER_MEAL.id && reg ? (reg.afterMealConfirmedAt || null) : null,
                 statusInfo: reg ? getMealStatusInfo(st) : CONFIG.MEAL_STATUS.ON_TIME
             };
         });

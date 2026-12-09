@@ -183,16 +183,35 @@ const MealService = {
 
             const selfMemberName = targetMember ? targetMember.fullName : "Thành viên";
             const nextStatus = Number(selection.status);
+            const nextAfterMealConfirmed = nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+                ? Boolean(selection.afterMealConfirmed)
+                : false;
+
             if (existingIndex >= 0) {
-                const prevStatus = Number(allRegistrations[existingIndex].status);
+                const existing = allRegistrations[existingIndex];
+                const prevStatus = Number(existing.status);
+                const prevAfterMealConfirmed = prevStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+                    ? Boolean(existing.afterMealConfirmed)
+                    : false;
+
                 if (prevStatus !== nextStatus) {
-                    allRegistrations[existingIndex].memberId = Number(memberId);
-                    allRegistrations[existingIndex].mealType = Number(selection.mealType);
-                    allRegistrations[existingIndex].status = nextStatus;
-                    allRegistrations[existingIndex].registeredAt = nowIso;
-                    allRegistrations[existingIndex].registeredBy = selfMemberName;
-                    allRegistrations[existingIndex].isOverride = false;
-                    changedItems.push(allRegistrations[existingIndex]);
+                    existing.memberId = Number(memberId);
+                    existing.mealType = Number(selection.mealType);
+                    existing.status = nextStatus;
+                    existing.registeredAt = nowIso;
+                    existing.registeredBy = selfMemberName;
+                    existing.isOverride = false;
+                    existing.afterMealConfirmed = nextAfterMealConfirmed;
+                    existing.afterMealConfirmedAt = nextAfterMealConfirmed ? nowIso : null;
+                    changedItems.push(existing);
+                } else if (
+                    nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id &&
+                    selection.afterMealConfirmed !== undefined &&
+                    nextAfterMealConfirmed !== prevAfterMealConfirmed
+                ) {
+                    existing.afterMealConfirmed = nextAfterMealConfirmed;
+                    existing.afterMealConfirmedAt = nextAfterMealConfirmed ? nowIso : null;
+                    changedItems.push(existing);
                 }
             } else if (nextStatus !== CONFIG.MEAL_STATUS.ON_TIME.id) {
                 // Chỉ tạo bản ghi mới khi khác mặc định (Ăn sau hoặc Không ăn) để lưu & tải nhanh hơn
@@ -208,6 +227,8 @@ const MealService = {
                     registeredAt: nowIso,
                     registeredBy: selfMemberName,
                     isOverride: false,
+                    afterMealConfirmed: nextAfterMealConfirmed,
+                    afterMealConfirmedAt: nextAfterMealConfirmed ? nowIso : null,
                     lateReason: null
                 };
                 allRegistrations.push(newRecord);
@@ -258,6 +279,63 @@ const MealService = {
         return localRes;
     },
 
+    // Xác nhận tình trạng đã ăn / chưa ăn cho bữa đã báo Ăn sau (thực hiện được kể cả sau giờ khóa đăng ký)
+    confirmAfterMealStatus(memberId, dateStr, mealType, hasEaten) {
+        if (!memberId || !dateStr) {
+            return { success: false, changed: false, message: "Thông tin xác nhận không hợp lệ!" };
+        }
+
+        const targetMember = DB.getMembers().find(m => Number(m.id) === Number(memberId));
+        if (!targetMember || !targetMember.isActive) {
+            return {
+                success: false,
+                changed: false,
+                message: "Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa."
+            };
+        }
+
+        const allRegistrations = DB.getRegistrations();
+        const existingIndex = allRegistrations.findIndex(r =>
+            Number(r.memberId) === Number(memberId) &&
+            r.mealDate === dateStr &&
+            Number(r.mealType) === Number(mealType)
+        );
+
+        if (existingIndex < 0 || Number(allRegistrations[existingIndex].status) !== CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
+            return {
+                success: false,
+                changed: false,
+                message: "Bữa ăn này chưa được lưu ở trạng thái Ăn sau!"
+            };
+        }
+
+        const existing = allRegistrations[existingIndex];
+        const nextConfirmed = Boolean(hasEaten);
+        const prevConfirmed = Boolean(existing.afterMealConfirmed);
+
+        if (nextConfirmed === prevConfirmed) {
+            return {
+                success: true,
+                changed: false,
+                record: existing,
+                message: nextConfirmed ? "Đã xác nhận: Đã ăn." : "Trạng thái hiện tại: Chưa ăn."
+            };
+        }
+
+        const nowIso = TimeSimulator.now().toISOString();
+        existing.afterMealConfirmed = nextConfirmed;
+        existing.afterMealConfirmedAt = nextConfirmed ? nowIso : null;
+
+        DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
+
+        return {
+            success: true,
+            changed: true,
+            record: existing,
+            message: nextConfirmed ? "✅ Đã xác nhận: Đã ăn cơm xong!" : "⏳ Đã cập nhật lại trạng thái: Chưa ăn."
+        };
+    },
+
     // Lấy lịch sử đăng ký của thành viên
     getMemberHistory(memberId, dateFilter = null) {
         const numericMemberId = Number(memberId);
@@ -303,11 +381,14 @@ const MealService = {
                 }
             }
 
+            const isAfterMeal = Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
             return {
                 ...r,
                 memberName: defaultMemberName,
                 registeredBy,
                 isOverride,
+                afterMealConfirmed: isAfterMeal ? Boolean(r.afterMealConfirmed) : false,
+                afterMealConfirmedAt: isAfterMeal ? (r.afterMealConfirmedAt || null) : null,
                 mealInfo: getMealTypeInfo(r.mealType),
                 statusInfo: getMealStatusInfo(r.status)
             };

@@ -76,7 +76,7 @@ const App = {
                     const member = AuthService.getCurrentMember();
                     if (!member) return;
                     const sig = MealService.getMemberRegistrationsForDate(member.id, this.activeMealDate)
-                        .map(r => `${r.mealType}:${r.status}`)
+                        .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}`)
                         .sort()
                         .join("|");
                     if (sig === this._lastMealRegSignature) return;
@@ -463,7 +463,7 @@ const App = {
         // Lấy các đăng ký hiện tại trong ngày và lưu chữ ký để đồng bộ thông minh đa thiết bị
         const existingRegs = MealService.getMemberRegistrationsForDate(member.id, this.activeMealDate);
         this._lastMealRegSignature = existingRegs
-            .map(r => `${r.mealType}:${r.status}`)
+            .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}`)
             .sort()
             .join("|");
 
@@ -486,11 +486,65 @@ const App = {
 
             const isExpired = check.isExpired;
             const isDisabled = isExpired || isAccountLocked;
+            const isAfterMealSelected = Number(effectiveStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+            const isAfterMealSaved = Boolean(currentReg && Number(currentReg.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
+            const afterMealConfirmed = isAfterMealSaved ? Boolean(currentReg.afterMealConfirmed) : false;
+            const afterMealTimeText = (isAfterMealSaved && afterMealConfirmed && currentReg.afterMealConfirmedAt)
+                ? TimeSimulator.formatDateTimeDisplay(currentReg.afterMealConfirmedAt)
+                : "";
+
             const statusBadge = isAccountLocked
                 ? `<span class="badge bg-danger">🔒 Đã bị khóa</span>`
                 : (isExpired
                     ? `<span class="badge bg-danger">🔒 Đã khóa (${meal.deadline})</span>`
                     : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}">Khóa ${meal.deadline}</span>`);
+
+            const afterMealConfirmHtml = isAfterMealSaved
+                ? `
+                    <div id="afterMealConfirmBox_${meal.id}" class="mt-3 p-2 rounded border ${afterMealConfirmed ? "border-success bg-success bg-opacity-10" : "border-warning bg-warning bg-opacity-10"} ${isAfterMealSelected ? "" : "d-none"}">
+                        <div class="small fw-bold mb-2 d-flex justify-content-between align-items-center">
+                            <span>🍽️ Xác nhận ăn sau:</span>
+                            ${afterMealConfirmed
+                                ? '<span class="badge bg-success">✅ Đã ăn</span>'
+                                : '<span class="badge bg-danger">⏳ Chưa ăn</span>'}
+                        </div>
+                        <div class="btn-group btn-group-sm w-100" role="group">
+                            <button type="button" class="btn ${!afterMealConfirmed ? "btn-danger fw-bold" : "btn-outline-secondary"}"
+                                    ${isAccountLocked ? "disabled" : ""}
+                                    onclick="App.handleConfirmAfterMeal('${this.activeMealDate}', ${meal.id}, false)">
+                                ⏳ Chưa ăn
+                            </button>
+                            <button type="button" class="btn ${afterMealConfirmed ? "btn-success fw-bold" : "btn-outline-success"}"
+                                    ${isAccountLocked ? "disabled" : ""}
+                                    onclick="App.handleConfirmAfterMeal('${this.activeMealDate}', ${meal.id}, true)">
+                                ✅ Đã ăn
+                            </button>
+                        </div>
+                        <div class="small mt-1 ${afterMealConfirmed ? "text-success" : "text-danger"}">
+                            ${afterMealConfirmed
+                                ? `Đã xác nhận đã ăn${afterMealTimeText ? ` lúc ${afterMealTimeText}` : ""}.`
+                                : 'Mặc định là <strong>Chưa ăn</strong>. Khi ăn rồi, bấm chọn <strong>Đã ăn</strong>.'}
+                        </div>
+                    </div>
+                `
+                : `
+                    <div id="afterMealConfirmBox_${meal.id}" class="mt-3 p-2 rounded border border-warning bg-warning bg-opacity-10 ${isAfterMealSelected ? "" : "d-none"}">
+                        <div class="small fw-bold mb-2 d-flex justify-content-between align-items-center">
+                            <span>🍽️ Xác nhận ăn sau:</span>
+                            <span class="badge bg-danger">⏳ Chưa ăn (Mặc định)</span>
+                        </div>
+                        <div class="btn-group btn-group-sm w-100" role="group">
+                            <input type="radio" class="btn-check" name="after_meal_confirm_${meal.id}" id="afterMealNotEaten_${meal.id}" value="false" checked ${isDisabled ? "disabled" : ""}>
+                            <label class="btn btn-outline-danger" for="afterMealNotEaten_${meal.id}">⏳ Chưa ăn</label>
+
+                            <input type="radio" class="btn-check" name="after_meal_confirm_${meal.id}" id="afterMealEaten_${meal.id}" value="true" ${isDisabled ? "disabled" : ""}>
+                            <label class="btn btn-outline-success" for="afterMealEaten_${meal.id}">✅ Đã ăn</label>
+                        </div>
+                        <div class="small text-muted mt-1">
+                            Mặc định khi báo ăn sau là <strong>Chưa ăn</strong>. Khi ăn rồi, bạn vào chọn <strong>Đã ăn</strong>.
+                        </div>
+                    </div>
+                `;
 
             const cardHtml = `
                 <div class="col-md-4 mb-3">
@@ -509,7 +563,8 @@ const App = {
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.ON_TIME.id}"
                                            ${effectiveStatus === CONFIG.MEAL_STATUS.ON_TIME.id ? "checked" : ""}
-                                           ${isDisabled ? "disabled" : ""}>
+                                           ${isDisabled ? "disabled" : ""}
+                                           onchange="App.handleMealStatusRadioChange(${meal.id})">
                                     <span>🍚 Ăn đúng giờ (Mặc định)</span>
                                 </label>
                             </div>
@@ -519,7 +574,8 @@ const App = {
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.AFTER_MEAL.id}"
                                            ${effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? "checked" : ""}
-                                           ${isDisabled ? "disabled" : ""}>
+                                           ${isDisabled ? "disabled" : ""}
+                                           onchange="App.handleMealStatusRadioChange(${meal.id})">
                                     <span>🍲 Ăn sau</span>
                                 </label>
                             </div>
@@ -529,10 +585,13 @@ const App = {
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.NO_MEAL.id}"
                                            ${effectiveStatus === CONFIG.MEAL_STATUS.NO_MEAL.id ? "checked" : ""}
-                                           ${isDisabled ? "disabled" : ""}>
+                                           ${isDisabled ? "disabled" : ""}
+                                           onchange="App.handleMealStatusRadioChange(${meal.id})">
                                     <span>❌ Không ăn</span>
                                 </label>
                             </div>
+
+                            ${afterMealConfirmHtml}
                         </div>
                     </div>
                 </div>
@@ -551,6 +610,44 @@ handleDateChange(newDate) {
     this.renderMealRegister(newDate);
 },
 
+handleMealStatusRadioChange(mealId) {
+    const confirmBox = document.getElementById(`afterMealConfirmBox_${mealId}`);
+    if (!confirmBox) return;
+
+    const checkedRadio = document.querySelector(`input[name="meal_${mealId}"]:checked`);
+    const isAfterMeal = checkedRadio && Number(checkedRadio.value) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+    confirmBox.classList.toggle("d-none", !isAfterMeal);
+},
+
+async handleConfirmAfterMeal(dateStr, mealId, hasEaten) {
+    const member = AuthService.getCurrentMember();
+    if (!member) return;
+
+    const res = MealService.confirmAfterMealStatus(member.id, dateStr, mealId, hasEaten);
+    if (!res.success) {
+        this.showToast(res.message, "danger");
+        return;
+    }
+
+    if (this.currentView === "meal-register") {
+        this.renderMealRegister(this.activeMealDate || dateStr);
+    } else if (this.currentView === "meal-history") {
+        this.renderMealHistory();
+    }
+
+    if (!res.changed) {
+        this.showToast(res.message, "info");
+        return;
+    }
+
+    const cloudRes = await DB.saveRegistrationItemsToCloud([res.record]);
+    if (cloudRes && cloudRes.synced) {
+        this.showToast(res.message, hasEaten ? "success" : "warning");
+    } else {
+        this.showToast(`${res.message} (Đã lưu tạm trên máy, đang chờ đồng bộ)`, "warning");
+    }
+},
+
 async saveMealRegistration() {
     const member = AuthService.getCurrentMember();
     if (!member) return;
@@ -562,21 +659,34 @@ async saveMealRegistration() {
 
     const dateStr = document.getElementById("mealRegisterDate").value;
 
-    const enabledRadios = document.querySelectorAll('#mealCardsContainer input[type="radio"]:not(:disabled)');
+    const enabledRadios = document.querySelectorAll('#mealCardsContainer input[type="radio"][name^="meal_"]:not(:disabled)');
     if (enabledRadios.length === 0) {
         this.showToast("Tất cả các bữa ăn trong ngày hôm nay đã quá hạn thay đổi!", "warning");
         return;
     }
 
+    const existingRegs = MealService.getMemberRegistrationsForDate(member.id, dateStr);
     const selections = [
         CONFIG.MEAL_TYPES.BREAKFAST,
         CONFIG.MEAL_TYPES.LUNCH,
         CONFIG.MEAL_TYPES.DINNER
     ].map(meal => {
         const checkedRadio = document.querySelector(`input[name="meal_${meal.id}"]:checked:not(:disabled)`);
+        const nextStatus = checkedRadio ? Number(checkedRadio.value) : null;
+        let afterMealConfirmed;
+        if (nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
+            const existing = existingRegs.find(r => Number(r.mealType) === Number(meal.id) && Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
+            if (existing) {
+                afterMealConfirmed = Boolean(existing.afterMealConfirmed);
+            } else {
+                const confirmRadio = document.querySelector(`input[name="after_meal_confirm_${meal.id}"]:checked`);
+                afterMealConfirmed = confirmRadio ? confirmRadio.value === "true" : false;
+            }
+        }
         return {
             mealType: meal.id,
-            status: checkedRadio ? Number(checkedRadio.value) : null
+            status: nextStatus,
+            afterMealConfirmed
         };
     });
 
@@ -663,12 +773,33 @@ renderMealHistory() {
         return;
     }
 
-    tbody.innerHTML = histories.map((item, index) => `
+    tbody.innerHTML = histories.map((item, index) => {
+        const isAfterMeal = Number(item.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+        const afterMealBadge = isAfterMeal
+            ? (item.afterMealConfirmed
+                ? `<span class="badge bg-success ms-1">✅ Đã ăn</span>`
+                : `<span class="badge bg-danger ms-1">⏳ Chưa ăn</span>`)
+            : "";
+        const afterMealAction = (isAfterMeal && member.isActive)
+            ? `<div class="mt-1">
+                    <button type="button"
+                        class="btn btn-sm ${item.afterMealConfirmed ? "btn-outline-secondary" : "btn-outline-success"} py-0 px-2"
+                        style="font-size: 0.75rem;"
+                        onclick="App.handleConfirmAfterMeal('${item.mealDate}', ${item.mealType}, ${!item.afterMealConfirmed})">
+                        ${item.afterMealConfirmed ? "⏳ Đổi Chưa ăn" : "✅ Chọn Đã ăn"}
+                    </button>
+               </div>`
+            : "";
+
+        return `
             <tr>
                 <td>${index + 1}</td>
                 <td><strong>${TimeSimulator.formatDateTimeDisplay(new Date(item.mealDate + "T00:00:00")).split(" ")[0]}</strong></td>
                 <td><span class="badge ${item.mealInfo.badgeClass}">${item.mealInfo.name}</span></td>
-                <td><span class="badge ${item.statusInfo.badgeClass}">${item.statusInfo.name}</span></td>
+                <td>
+                    <span class="badge ${item.statusInfo.badgeClass}">${item.statusInfo.name}</span>${afterMealBadge}
+                    ${afterMealAction}
+                </td>
                 <td>
                     <span class="fw-medium">${this.escapeHtml(item.registeredBy || member.fullName || "Thành viên")}</span>
                     ${item.isOverride
@@ -677,7 +808,8 @@ renderMealHistory() {
                 </td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(item.registeredAt) || "Tự động ghi nhận"}</td>
             </tr>
-        `).join("");
+        `;
+    }).join("");
 },
 
 // ==========================================
@@ -705,7 +837,12 @@ renderAdminMeals(dateStr) {
                 <td class="text-start fw-bold">${r.memberName}</td>
                 <td><span class="badge ${r.roleInfo.badgeClass}">${r.roleInfo.icon} ${r.roleInfo.label}</span></td>
                 <td><span class="badge ${r.mealInfo.badgeClass}">${r.mealInfo.name}</span></td>
-                <td><span class="badge ${r.statusInfo.badgeClass}">${r.statusInfo.name}</span></td>
+                <td>
+                    <span class="badge ${r.statusInfo.badgeClass}">${r.statusInfo.name}</span>
+                    ${Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+                        ? `<span class="badge ${r.afterMealConfirmed ? "bg-success" : "bg-danger"} ms-1">${r.afterMealConfirmed ? "✅ Đã ăn" : "⏳ Chưa ăn"}</span>`
+                        : ""}
+                </td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || "Mặc định (Ăn đúng giờ)"}</td>
                 <td class="small text-start">${r.lateReason || "-"}</td>
             </tr>
@@ -1036,6 +1173,8 @@ prepareStatsMembersData(targetDate) {
                 mealName: meal.name,
                 mealTime: meal.mealTime,
                 status: effectiveStatus,
+                afterMealConfirmed: effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? Boolean(reg && reg.afterMealConfirmed) : false,
+                afterMealConfirmedAt: effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id && reg ? (reg.afterMealConfirmedAt || null) : null,
                 statusInfo: getMealStatusInfo(effectiveStatus),
                 registeredAt: hasValidReg ? reg.registeredAt : null,
                 lateReason: hasValidReg ? (reg.lateReason || "") : ""
@@ -1131,7 +1270,10 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
     tbody.innerHTML = items.map((item, idx) => {
         let statusBadge = "";
         if (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
-            statusBadge = '<span class="badge bg-warning text-dark">⏳ Ăn sau</span>';
+            const eatenBadge = item.afterMealConfirmed
+                ? '<span class="badge bg-success ms-1">✅ Đã ăn</span>'
+                : '<span class="badge bg-danger ms-1">⏳ Chưa ăn</span>';
+            statusBadge = `<span class="badge bg-warning text-dark">⏳ Ăn sau</span>${eatenBadge}`;
         } else if (item.status === CONFIG.MEAL_STATUS.NO_MEAL.id) {
             statusBadge = '<span class="badge bg-secondary">❌ Không ăn</span>';
         } else {
@@ -1140,7 +1282,17 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
 
         const mealIcon = item.mealType === 0 ? "🌅" : (item.mealType === 1 ? "☀️" : "🌇");
         const formattedTime = item.registeredAt ? new Date(item.registeredAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "Mặc định";
-        const noteText = item.lateReason ? `<span class="text-danger fw-bold">Ăn lúc: ${item.lateReason}</span>` : '<span class="text-muted">-</span>';
+        const eatenTimeText = (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id && item.afterMealConfirmed && item.afterMealConfirmedAt)
+            ? `<span class="text-success fw-medium">Đã ăn lúc ${new Date(item.afterMealConfirmedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</span>`
+            : "";
+        let noteText = '<span class="text-muted">-</span>';
+        if (item.lateReason && eatenTimeText) {
+            noteText = `<span class="text-danger fw-bold">Ăn lúc: ${item.lateReason}</span><br>${eatenTimeText}`;
+        } else if (item.lateReason) {
+            noteText = `<span class="text-danger fw-bold">Ăn lúc: ${item.lateReason}</span>`;
+        } else if (eatenTimeText) {
+            noteText = eatenTimeText;
+        }
 
         return `
             <tr>
@@ -1545,7 +1697,12 @@ renderAdminReminders(dateStr, mealTypeId) {
                     <td>${index + 1}</td>
                     <td class="text-start fw-bold text-dark">${m.fullName}</td>
                     <td>${m.department || "-"}</td>
-                    <td><span class="badge ${m.statusInfo.badgeClass}">${m.statusInfo.name}</span></td>
+                    <td>
+                        <span class="badge ${m.statusInfo.badgeClass}">${m.statusInfo.name}</span>
+                        ${Number(m.mealStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+                            ? `<span class="badge ${m.afterMealConfirmed ? "bg-success" : "bg-danger"} ms-1">${m.afterMealConfirmed ? "✅ Đã ăn" : "⏳ Chưa ăn"}</span>`
+                            : ""}
+                    </td>
                     <td>${user ? `<code>${user.userName}</code>` : '<span class="badge bg-secondary">Chưa có</span>'}</td>
                     <td>
                         <a href="#admin-override" class="btn btn-sm btn-outline-primary" 
