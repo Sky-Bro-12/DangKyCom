@@ -183,7 +183,9 @@ const MealService = {
 
             const selfMemberName = targetMember ? targetMember.fullName : "Thành viên";
             const nextStatus = Number(selection.status);
-            const nextAfterMealConfirmed = nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+            const canConfirmEaten = nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id &&
+                this.canConfirmAfterMeal(dateStr, selection.mealType).allowed;
+            const nextAfterMealConfirmed = canConfirmEaten
                 ? Boolean(selection.afterMealConfirmed)
                 : false;
 
@@ -279,7 +281,56 @@ const MealService = {
         return localRes;
     },
 
-    // Xác nhận tình trạng đã ăn / chưa ăn cho bữa đã báo Ăn sau (thực hiện được kể cả sau giờ khóa đăng ký)
+    // Kiểm tra đã qua giờ ăn đúng giờ chưa (chỉ khi qua giờ ăn đúng giờ mới được đánh Đã ăn)
+    canConfirmAfterMeal(dateStr, mealTypeId) {
+        const mealInfo = getMealTypeInfo(mealTypeId);
+        const now = TimeSimulator.now();
+
+        const selectedDate = new Date(dateStr + "T00:00:00");
+        const todayStr = TimeSimulator.getTodayString();
+        const todayDate = new Date(todayStr + "T00:00:00");
+
+        if (selectedDate > todayDate) {
+            return {
+                allowed: false,
+                mealTime: mealInfo.mealTime,
+                message: `Chưa đến giờ ăn ${mealInfo.name} (${mealInfo.mealTime}). Chỉ được phép đánh Đã ăn sau ${mealInfo.mealTime}!`
+            };
+        }
+
+        if (selectedDate < todayDate) {
+            return {
+                allowed: true,
+                mealTime: mealInfo.mealTime,
+                message: null
+            };
+        }
+
+        const timeParts = String(mealInfo.mealTime || "00:00").split(":");
+        const hh = Number(timeParts[0]) || 0;
+        const mm = Number(timeParts[1]) || 0;
+
+        const mealStartDate = new Date(todayDate);
+        mealStartDate.setHours(hh, mm, 0, 0);
+
+        if (now < mealStartDate) {
+            return {
+                allowed: false,
+                mealTime: mealInfo.mealTime,
+                mealStartDate,
+                message: `Chưa qua giờ ăn ${mealInfo.name} (${mealInfo.mealTime}). Chỉ được phép đánh Đã ăn sau ${mealInfo.mealTime}!`
+            };
+        }
+
+        return {
+            allowed: true,
+            mealTime: mealInfo.mealTime,
+            mealStartDate,
+            message: null
+        };
+    },
+
+    // Xác nhận tình trạng đã ăn / chưa ăn cho bữa đã báo Ăn sau (thực hiện được kể cả sau giờ khóa đăng ký, nhưng chỉ được đánh Đã ăn khi đã qua giờ ăn đúng giờ)
     confirmAfterMealStatus(memberId, dateStr, mealType, hasEaten) {
         if (!memberId || !dateStr) {
             return { success: false, changed: false, message: "Thông tin xác nhận không hợp lệ!" };
@@ -292,6 +343,18 @@ const MealService = {
                 changed: false,
                 message: "Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa."
             };
+        }
+
+        const nextConfirmed = Boolean(hasEaten);
+        if (nextConfirmed) {
+            const mealTimeCheck = this.canConfirmAfterMeal(dateStr, mealType);
+            if (!mealTimeCheck.allowed) {
+                return {
+                    success: false,
+                    changed: false,
+                    message: mealTimeCheck.message
+                };
+            }
         }
 
         const allRegistrations = DB.getRegistrations();
@@ -310,7 +373,6 @@ const MealService = {
         }
 
         const existing = allRegistrations[existingIndex];
-        const nextConfirmed = Boolean(hasEaten);
         const prevConfirmed = Boolean(existing.afterMealConfirmed);
 
         if (nextConfirmed === prevConfirmed) {

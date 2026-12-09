@@ -494,8 +494,14 @@ const App = {
                     : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}">Khóa ${meal.deadline}</span>`);
 
             const afterMealConfirmHtml = isAfterMealSaved
-                ? `
-                    <div id="afterMealConfirmBox_${meal.id}" class="mt-3 p-2 rounded border ${afterMealConfirmed ? "border-success bg-success bg-opacity-10" : "border-warning bg-warning bg-opacity-10"} ${isAfterMealSelected ? "" : "d-none"}">
+                ? (() => {
+                    const confirmTimeCheck = MealService.canConfirmAfterMeal(this.activeMealDate, meal.id);
+                    const canMarkEatenNow = !isAccountLocked && confirmTimeCheck.allowed;
+                    const waitAttr = !confirmTimeCheck.allowed
+                        ? `data-after-meal-wait="${meal.id}" data-meal-date="${this.activeMealDate}"`
+                        : "";
+                    return `
+                    <div id="afterMealConfirmBox_${meal.id}" ${waitAttr} class="mt-3 p-2 rounded border ${afterMealConfirmed ? "border-success bg-success bg-opacity-10" : "border-warning bg-warning bg-opacity-10"} ${isAfterMealSelected ? "" : "d-none"}">
                         <div class="small fw-bold mb-2 d-flex justify-content-between align-items-center">
                             <span>🍽️ Xác nhận ăn sau:</span>
                             ${afterMealConfirmed
@@ -508,20 +514,26 @@ const App = {
                                     onclick="App.handleConfirmAfterMeal('${this.activeMealDate}', ${meal.id}, false)">
                                 ⏳ Chưa ăn
                             </button>
-                            <button type="button" class="btn ${afterMealConfirmed ? "btn-success fw-bold" : "btn-outline-success"}"
-                                    ${isAccountLocked ? "disabled" : ""}
+                            <button type="button" class="btn ${afterMealConfirmed ? "btn-success fw-bold" : (canMarkEatenNow ? "btn-outline-success" : "btn-outline-secondary")}"
+                                    ${canMarkEatenNow ? "" : "disabled"}
                                     onclick="App.handleConfirmAfterMeal('${this.activeMealDate}', ${meal.id}, true)">
-                                ✅ Đã ăn
+                                ${confirmTimeCheck.allowed ? "✅ Đã ăn" : `🔒 Đã ăn (Sau ${meal.mealTime})`}
                             </button>
                         </div>
                         <div class="small mt-1 ${afterMealConfirmed ? "text-success" : "text-danger"}">
                             ${afterMealConfirmed
                                 ? `Đã xác nhận đã ăn${afterMealTimeText ? ` lúc ${afterMealTimeText}` : ""}.`
-                                : 'Mặc định là <strong>Chưa ăn</strong>. Khi ăn rồi, bấm chọn <strong>Đã ăn</strong>.'}
+                                : (!confirmTimeCheck.allowed
+                                    ? `Mặc định là <strong>Chưa ăn</strong>. Chỉ được phép đánh <strong>Đã ăn</strong> sau <strong>${meal.mealTime}</strong>.`
+                                    : 'Mặc định là <strong>Chưa ăn</strong>. Khi ăn rồi, bấm chọn <strong>Đã ăn</strong>.')}
                         </div>
                     </div>
-                `
-                : `
+                `;
+                })()
+                : (() => {
+                    const confirmTimeCheck = MealService.canConfirmAfterMeal(this.activeMealDate, meal.id);
+                    const canMarkEatenNow = !isDisabled && confirmTimeCheck.allowed;
+                    return `
                     <div id="afterMealConfirmBox_${meal.id}" class="mt-3 p-2 rounded border border-warning bg-warning bg-opacity-10 ${isAfterMealSelected ? "" : "d-none"}">
                         <div class="small fw-bold mb-2 d-flex justify-content-between align-items-center">
                             <span>🍽️ Xác nhận ăn sau:</span>
@@ -531,14 +543,19 @@ const App = {
                             <input type="radio" class="btn-check" name="after_meal_confirm_${meal.id}" id="afterMealNotEaten_${meal.id}" value="false" checked ${isDisabled ? "disabled" : ""}>
                             <label class="btn btn-outline-danger" for="afterMealNotEaten_${meal.id}">⏳ Chưa ăn</label>
 
-                            <input type="radio" class="btn-check" name="after_meal_confirm_${meal.id}" id="afterMealEaten_${meal.id}" value="true" ${isDisabled ? "disabled" : ""}>
-                            <label class="btn btn-outline-success" for="afterMealEaten_${meal.id}">✅ Đã ăn</label>
+                            <input type="radio" class="btn-check" name="after_meal_confirm_${meal.id}" id="afterMealEaten_${meal.id}" value="true" ${canMarkEatenNow ? "" : "disabled"}>
+                            <label class="btn ${canMarkEatenNow ? "btn-outline-success" : "btn-outline-secondary"}" for="afterMealEaten_${meal.id}">
+                                ${confirmTimeCheck.allowed ? "✅ Đã ăn" : `🔒 Đã ăn (Sau ${meal.mealTime})`}
+                            </label>
                         </div>
                         <div class="small text-muted mt-1">
-                            Mặc định khi báo ăn sau là <strong>Chưa ăn</strong>. Khi ăn rồi, bạn vào chọn <strong>Đã ăn</strong>.
+                            ${confirmTimeCheck.allowed
+                                ? 'Mặc định khi báo ăn sau là <strong>Chưa ăn</strong>. Khi ăn rồi, bạn vào chọn <strong>Đã ăn</strong>.'
+                                : `Mặc định là <strong>Chưa ăn</strong>. Chỉ được phép đánh <strong>Đã ăn</strong> sau <strong>${meal.mealTime}</strong> (giờ ăn đúng giờ).`}
                         </div>
                     </div>
                 `;
+                })();
 
             const cardHtml = `
                 <div class="col-md-4 mb-3">
@@ -883,16 +900,28 @@ renderMealHistory() {
                 ? `<span class="badge bg-success ms-1">✅ Đã ăn</span>`
                 : `<span class="badge bg-danger ms-1">⏳ Chưa ăn</span>`)
             : "";
-        const afterMealAction = (isAfterMeal && member.isActive)
-            ? `<div class="mt-1">
-                    <button type="button"
-                        class="btn btn-sm ${item.afterMealConfirmed ? "btn-outline-secondary" : "btn-outline-success"} py-0 px-2"
-                        style="font-size: 0.75rem;"
-                        onclick="App.handleConfirmAfterMeal('${item.mealDate}', ${item.mealType}, ${!item.afterMealConfirmed})">
-                        ${item.afterMealConfirmed ? "⏳ Đổi Chưa ăn" : "✅ Chọn Đã ăn"}
-                    </button>
-               </div>`
-            : "";
+        let afterMealAction = "";
+        if (isAfterMeal && member.isActive) {
+            const confirmTimeCheck = MealService.canConfirmAfterMeal(item.mealDate, item.mealType);
+            if (!item.afterMealConfirmed && !confirmTimeCheck.allowed) {
+                afterMealAction = `<div class="mt-1">
+                        <button type="button"
+                            class="btn btn-sm btn-outline-secondary py-0 px-2"
+                            style="font-size: 0.75rem;" disabled>
+                            🔒 Sau ${item.mealInfo.mealTime} mới đánh Đã ăn
+                        </button>
+                   </div>`;
+            } else {
+                afterMealAction = `<div class="mt-1">
+                        <button type="button"
+                            class="btn btn-sm ${item.afterMealConfirmed ? "btn-outline-secondary" : "btn-outline-success"} py-0 px-2"
+                            style="font-size: 0.75rem;"
+                            onclick="App.handleConfirmAfterMeal('${item.mealDate}', ${item.mealType}, ${!item.afterMealConfirmed})">
+                            ${item.afterMealConfirmed ? "⏳ Đổi Chưa ăn" : "✅ Chọn Đã ăn"}
+                        </button>
+                   </div>`;
+            }
+        }
 
         return `
             <tr>
@@ -2074,6 +2103,14 @@ updateLiveCountdowns() {
                     badge.textContent = `Khóa ${mealInfo.deadline} (còn ${hours}h ${remMins}m)`;
                 }
             }
+        }
+    });
+
+    document.querySelectorAll("[data-after-meal-wait]").forEach(el => {
+        const waitMealId = Number(el.getAttribute("data-after-meal-wait"));
+        const waitDateStr = el.getAttribute("data-meal-date") || this.activeMealDate || TimeSimulator.getTodayString();
+        if (MealService.canConfirmAfterMeal(waitDateStr, waitMealId).allowed) {
+            needsLockRefresh = true;
         }
     });
 
