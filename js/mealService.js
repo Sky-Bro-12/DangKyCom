@@ -336,6 +336,92 @@ const MealService = {
         };
     },
 
+    // Lấy danh sách những người đăng ký Ăn sau theo từng bữa trong ngày (chỉ hiển thị cho tài khoản đang đăng ký Ăn sau ở bữa đó)
+    getAfterMealPeersForMemberDate(memberId, dateStr) {
+        if (!memberId || !dateStr) {
+            return { allowed: false, meals: [] };
+        }
+
+        const numericMemberId = Number(memberId);
+        const allMembers = DB.getMembers();
+        const currentMember = allMembers.find(m => Number(m.id) === numericMemberId);
+        if (!currentMember || !currentMember.isActive) {
+            return { allowed: false, meals: [] };
+        }
+
+        const activeMembers = allMembers.filter(m => m.isActive);
+        const dateRegs = DB.getRegistrations().filter(r => r.mealDate === dateStr);
+        const mealDefs = [
+            CONFIG.MEAL_TYPES.BREAKFAST,
+            CONFIG.MEAL_TYPES.LUNCH,
+            CONFIG.MEAL_TYPES.DINNER
+        ];
+
+        const meals = [];
+        mealDefs.forEach(meal => {
+            const selfReg = dateRegs.find(r =>
+                Number(r.memberId) === numericMemberId &&
+                Number(r.mealType) === Number(meal.id) &&
+                Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+            );
+
+            if (!selfReg) {
+                return;
+            }
+
+            const afterMealRegs = dateRegs.filter(r =>
+                Number(r.mealType) === Number(meal.id) &&
+                Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+            );
+
+            const peers = [];
+            activeMembers.forEach(m => {
+                const reg = afterMealRegs.find(r => Number(r.memberId) === Number(m.id));
+                if (!reg) return;
+
+                const normalizedRole = normalizeMemberRole(m.role);
+                peers.push({
+                    memberId: Number(m.id),
+                    memberName: m.fullName,
+                    role: normalizedRole,
+                    roleInfo: getRoleInfo(m.role),
+                    department: m.department || "",
+                    isSelf: Number(m.id) === numericMemberId,
+                    afterMealConfirmed: Boolean(reg.afterMealConfirmed),
+                    afterMealConfirmedAt: reg.afterMealConfirmedAt || null,
+                    lateReason: reg.lateReason || null
+                });
+            });
+
+            // Ưu tiên người Chưa ăn lên trên, sau đó Cha/Thầy trước Dự tu, rồi theo tên A-Z
+            peers.sort((a, b) => {
+                const eatenOrderA = a.afterMealConfirmed ? 1 : 0;
+                const eatenOrderB = b.afterMealConfirmed ? 1 : 0;
+                if (eatenOrderA !== eatenOrderB) return eatenOrderA - eatenOrderB;
+                const roleOrderA = a.role === CONFIG.ROLES.PRIEST ? 0 : 1;
+                const roleOrderB = b.role === CONFIG.ROLES.PRIEST ? 0 : 1;
+                if (roleOrderA !== roleOrderB) return roleOrderA - roleOrderB;
+                return a.memberName.localeCompare(b.memberName, "vi");
+            });
+
+            const eatenCount = peers.filter(p => p.afterMealConfirmed).length;
+            const totalCount = peers.length;
+
+            meals.push({
+                mealInfo: meal,
+                totalCount,
+                eatenCount,
+                notEatenCount: totalCount - eatenCount,
+                peers
+            });
+        });
+
+        return {
+            allowed: meals.length > 0,
+            meals
+        };
+    },
+
     // Lấy lịch sử đăng ký của thành viên
     getMemberHistory(memberId, dateFilter = null) {
         const numericMemberId = Number(memberId);

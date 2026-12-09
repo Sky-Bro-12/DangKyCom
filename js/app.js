@@ -71,14 +71,11 @@ const App = {
             if (document.querySelector(".modal.show")) return;
 
             if (this.currentView === "meal-register") {
-                if (col !== "registrations" && col !== "meal_deadlines") return;
+                if (col !== "registrations" && col !== "meal_deadlines" && col !== "members") return;
                 if (col === "registrations") {
                     const member = AuthService.getCurrentMember();
                     if (!member) return;
-                    const sig = MealService.getMemberRegistrationsForDate(member.id, this.activeMealDate)
-                        .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}`)
-                        .sort()
-                        .join("|");
+                    const sig = this.buildMealRegisterSyncSignature(member.id, this.activeMealDate);
                     if (sig === this._lastMealRegSignature) return;
                 }
             }
@@ -462,10 +459,7 @@ const App = {
 
         // Lấy các đăng ký hiện tại trong ngày và lưu chữ ký để đồng bộ thông minh đa thiết bị
         const existingRegs = MealService.getMemberRegistrationsForDate(member.id, this.activeMealDate);
-        this._lastMealRegSignature = existingRegs
-            .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}`)
-            .sort()
-            .join("|");
+        this._lastMealRegSignature = this.buildMealRegisterSyncSignature(member.id, this.activeMealDate);
 
         // Render từng card bữa ăn
         const meals = [
@@ -599,9 +593,118 @@ const App = {
             container.insertAdjacentHTML("beforeend", cardHtml);
         });
 
+// Hiển thị danh sách những người đăng ký Ăn sau (chỉ dành cho tài khoản có đăng ký Ăn sau)
+this.renderAfterMealPeersSection(member.id, this.activeMealDate);
+
 // Cập nhật ngay các mốc đếm ngược
 this.updateLiveCountdowns();
     },
+
+buildMealRegisterSyncSignature(memberId, dateStr) {
+    const ownRegs = MealService.getMemberRegistrationsForDate(memberId, dateStr);
+    const ownSig = ownRegs
+        .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}`)
+        .sort()
+        .join("|");
+
+    const afterMealMealIds = ownRegs
+        .filter(r => Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id)
+        .map(r => Number(r.mealType));
+
+    if (afterMealMealIds.length === 0) {
+        return ownSig;
+    }
+
+    const peerSig = DB.getRegistrations()
+        .filter(r =>
+            r.mealDate === dateStr &&
+            afterMealMealIds.includes(Number(r.mealType)) &&
+            Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+        )
+        .map(r => `${r.memberId}:${r.mealType}:${r.afterMealConfirmed ? 1 : 0}:${r.afterMealConfirmedAt || ""}`)
+        .sort()
+        .join("|");
+
+    return `${ownSig}||PEERS:${peerSig}`;
+},
+
+renderAfterMealPeersSection(memberId, dateStr) {
+    const section = document.getElementById("memberAfterMealPeersSection");
+    if (!section) return;
+
+    const peersRes = MealService.getAfterMealPeersForMemberDate(memberId, dateStr);
+    if (!peersRes.allowed || peersRes.meals.length === 0) {
+        section.classList.add("d-none");
+        section.innerHTML = "";
+        return;
+    }
+
+    section.classList.remove("d-none");
+    section.innerHTML = `
+        <div class="card shadow-sm border-warning">
+            <div class="card-header bg-warning bg-opacity-25 text-dark fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span>🍲 THEO DÕI NGƯỜI ĐĂNG KÝ ĂN SAU (ĐÃ ĂN / CHƯA ĂN)</span>
+                <span class="small fw-normal text-muted">Chỉ hiển thị cho tài khoản có đăng ký Ăn sau ở bữa tương ứng</span>
+            </div>
+            <div class="card-body">
+                ${peersRes.meals.map((group, groupIdx) => {
+                    const rowsHtml = group.peers.map((p, idx) => {
+                        const statusBadge = p.afterMealConfirmed
+                            ? '<span class="badge bg-success">✅ Đã ăn</span>'
+                            : '<span class="badge bg-danger">⏳ Chưa ăn</span>';
+                        const timeText = (p.afterMealConfirmed && p.afterMealConfirmedAt)
+                            ? TimeSimulator.formatDateTimeDisplay(p.afterMealConfirmedAt)
+                            : "-";
+                        const selfTag = p.isSelf
+                            ? '<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle ms-1">Bạn</span>'
+                            : "";
+
+                        return `
+                            <tr class="${p.isSelf ? "table-warning bg-opacity-25" : ""}">
+                                <td>${idx + 1}</td>
+                                <td class="text-start fw-bold text-dark">${this.escapeHtml(p.memberName)}${selfTag}</td>
+                                <td><span class="badge ${p.roleInfo.badgeClass}">${p.roleInfo.icon} ${this.escapeHtml(p.roleInfo.label)}</span></td>
+                                <td>${statusBadge}</td>
+                                <td class="small text-muted">${this.escapeHtml(timeText)}</td>
+                            </tr>
+                        `;
+                    }).join("");
+
+                    return `
+                        <div class="${groupIdx < peersRes.meals.length - 1 ? "mb-4" : "mb-0"}">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <div class="fw-bold">
+                                    <span class="badge ${group.mealInfo.badgeClass} me-1">${group.mealInfo.name} (${group.mealInfo.mealTime})</span>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1 small">
+                                    <span class="badge bg-dark">Tổng ăn sau: ${group.totalCount}</span>
+                                    <span class="badge bg-danger">⏳ Chưa ăn: ${group.notEatenCount}</span>
+                                    <span class="badge bg-success">✅ Đã ăn: ${group.eatenCount}</span>
+                                </div>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-bordered table-hover text-center align-middle mb-0 table-sm">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th style="width: 50px;">STT</th>
+                                            <th class="text-start">Họ và tên</th>
+                                            <th>Vai trò</th>
+                                            <th>Tình trạng</th>
+                                            <th>Giờ xác nhận đã ăn</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${rowsHtml}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    `;
+                }).join("")}
+            </div>
+        </div>
+    `;
+},
 
 handleDateChange(newDate) {
     if (!newDate || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
