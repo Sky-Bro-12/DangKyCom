@@ -156,6 +156,28 @@ function getRoleInfo(role) {
     return { value: CONFIG.ROLES.MEMBER, label: "Dự tu", icon: "👤", badgeClass: "bg-info text-dark" };
 }
 
+// Helper kiểm tra ngày YYYY-MM-DD có phải Chủ Nhật hay không
+function isSundayDateString(dateStr) {
+    if (!dateStr || typeof dateStr !== "string") return false;
+    const parts = dateStr.split("-");
+    if (parts.length !== 3) return false;
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    return !Number.isNaN(d.getTime()) && d.getDay() === 0;
+}
+
+// Helper lấy trạng thái mặc định của từng bữa theo ngày
+// Riêng Bữa trưa Chủ Nhật mặc định là Không ăn; các bữa còn lại mặc định Ăn đúng giờ
+function getDefaultMealStatus(dateStr, mealTypeId) {
+    if (isSundayDateString(dateStr) && Number(mealTypeId) === CONFIG.MEAL_TYPES.LUNCH.id) {
+        return CONFIG.MEAL_STATUS.NO_MEAL;
+    }
+    return CONFIG.MEAL_STATUS.ON_TIME;
+}
+
+function getDefaultMealStatusId(dateStr, mealTypeId) {
+    return getDefaultMealStatus(dateStr, mealTypeId).id;
+}
+
 // Helper lấy thông tin MealStatus theo id hoặc key (Mặc định: Ăn đúng giờ)
 function getMealStatusInfo(status) {
     if (typeof status === "number") {

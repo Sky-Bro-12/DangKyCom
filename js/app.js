@@ -492,10 +492,12 @@ const App = {
 
         meals.forEach(meal => {
             const check = MealService.checkMealDeadline(this.activeMealDate, meal.id);
-            const currentReg = existingRegs.find(r => r.mealType === meal.id);
-            const effectiveStatus = (currentReg && currentReg.status !== null && currentReg.status !== undefined && currentReg.status !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
-                ? currentReg.status
-                : CONFIG.MEAL_STATUS.ON_TIME.id;
+            const currentReg = existingRegs.find(r => Number(r.mealType) === Number(meal.id));
+            const defaultStatusId = getDefaultMealStatusId(this.activeMealDate, meal.id);
+            const isDefaultNoMeal = defaultStatusId === CONFIG.MEAL_STATUS.NO_MEAL.id;
+            const effectiveStatus = (currentReg && currentReg.status !== null && currentReg.status !== undefined && Number(currentReg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+                ? Number(currentReg.status)
+                : defaultStatusId;
 
             const isExpired = check.isExpired;
             const isDisabled = isExpired || isAccountLocked;
@@ -584,18 +586,23 @@ const App = {
                             <div>${statusBadge}</div>
                         </div>
                         <div class="card-body">
-                            <p class="text-muted small mb-3">
+                            <p class="text-muted small mb-2">
                                 ⏱️ ${isExpired ? "Đã khóa đổi trạng thái lúc:" : "Khóa đổi trạng thái lúc:"} <strong>${meal.deadline}</strong>
                             </p>
+                            ${isDefaultNoMeal ? `
+                                <div class="alert alert-secondary py-1 px-2 small mb-2">
+                                    📌 Trưa Chủ Nhật mặc định <strong>Không ăn</strong>. Muốn ăn đúng giờ hoặc ăn sau vui lòng tự đăng ký.
+                                </div>
+                            ` : ""}
 
                             <div class="form-check p-0">
                                 <label class="meal-radio-label ${isDisabled ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.ON_TIME.id}"
-                                           ${effectiveStatus === CONFIG.MEAL_STATUS.ON_TIME.id ? "checked" : ""}
+                                           ${Number(effectiveStatus) === CONFIG.MEAL_STATUS.ON_TIME.id ? "checked" : ""}
                                            ${isDisabled ? "disabled" : ""}
                                            onchange="App.handleMealStatusRadioChange(${meal.id})">
-                                    <span>🍚 Ăn đúng giờ (Mặc định)</span>
+                                    <span>🍚 Ăn đúng giờ${isDefaultNoMeal ? "" : " (Mặc định)"}</span>
                                 </label>
                             </div>
 
@@ -603,7 +610,7 @@ const App = {
                                 <label class="meal-radio-label ${isDisabled ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.AFTER_MEAL.id}"
-                                           ${effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? "checked" : ""}
+                                           ${Number(effectiveStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? "checked" : ""}
                                            ${isDisabled ? "disabled" : ""}
                                            onchange="App.handleMealStatusRadioChange(${meal.id})">
                                     <span>🍲 Ăn sau</span>
@@ -614,10 +621,10 @@ const App = {
                                 <label class="meal-radio-label ${isDisabled ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
                                            name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.NO_MEAL.id}"
-                                           ${effectiveStatus === CONFIG.MEAL_STATUS.NO_MEAL.id ? "checked" : ""}
+                                           ${Number(effectiveStatus) === CONFIG.MEAL_STATUS.NO_MEAL.id ? "checked" : ""}
                                            ${isDisabled ? "disabled" : ""}
                                            onchange="App.handleMealStatusRadioChange(${meal.id})">
-                                    <span>❌ Không ăn</span>
+                                    <span>❌ Không ăn${isDefaultNoMeal ? " (Mặc định)" : ""}</span>
                                 </label>
                             </div>
 
@@ -848,7 +855,10 @@ async saveMealRegistration() {
 
     if (localRes.changedItems.length === 0) {
         if (localRes.errors.length === 0) {
-            this.showToast("✅ Đã xác nhận trạng thái ăn cơm (Mặc định đúng giờ)!", "success");
+            const msg = isSundayDateString(dateStr)
+                ? "✅ Đã giữ nguyên trạng thái đăng ký hiện tại (trưa Chủ Nhật mặc định Không ăn)!"
+                : "✅ Đã xác nhận trạng thái ăn cơm (Mặc định đúng giờ)!";
+            this.showToast(msg, "success");
         }
         return;
     }
@@ -1004,7 +1014,7 @@ renderAdminMeals(dateStr) {
                            ` : ""}`
                         : ""}
                 </td>
-                <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || "Mặc định (Ăn đúng giờ)"}</td>
+                <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || `Mặc định (${getDefaultMealStatus(r.mealDate, r.mealType).name})`}</td>
                 <td class="small text-start">${r.lateReason || "-"}</td>
             </tr>
         `).join("");
@@ -1117,18 +1127,22 @@ renderAdminHistory(dateStr) {
         return;
     }
 
-    tbody.innerHTML = histories.map((h, index) => `
+    tbody.innerHTML = histories.map((h, index) => {
+        const defaultOldStatus = getDefaultMealStatus(h.mealDate, h.mealType);
+        const hasOldStatus = h.oldStatusInfo && h.oldStatus !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id;
+        return `
             <tr>
                 <td>${index + 1}</td>
                 <td class="text-start fw-bold">${h.memberName}</td>
                 <td><span class="badge ${h.mealInfo.badgeClass}">${h.mealInfo.name}</span></td>
-                <td>${h.oldStatusInfo && h.oldStatus !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id ? `<span class="badge ${h.oldStatusInfo.badgeClass}">${h.oldStatusInfo.name}</span>` : '<span class="badge bg-success text-white">Ăn đúng giờ (Mặc định)</span>'}</td>
+                <td>${hasOldStatus ? `<span class="badge ${h.oldStatusInfo.badgeClass}">${h.oldStatusInfo.name}</span>` : `<span class="badge ${defaultOldStatus.badgeClass}">${defaultOldStatus.name} (Mặc định)</span>`}</td>
                 <td>➡️ <span class="badge ${h.newStatusInfo.badgeClass}">${h.newStatusInfo.name}</span></td>
                 <td class="fw-bold">${h.actorName}</td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(h.actionAt)}</td>
                 <td class="small text-start">${h.reason}</td>
             </tr>
-        `).join("");
+        `;
+    }).join("");
 },
 
 // ==========================================
@@ -1355,10 +1369,11 @@ prepareStatsMembersData(targetDate) {
 
     const list = [];
     mealTypes.forEach(meal => {
+        const defaultStatusId = getDefaultMealStatusId(targetDate, meal.id);
         activeMembers.forEach(member => {
             const reg = registrations.find(r => Number(r.mealType) === Number(meal.id) && Number(r.memberId) === Number(member.id));
             const hasValidReg = reg && reg.status !== null && reg.status !== undefined && Number(reg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id;
-            const effectiveStatus = hasValidReg ? Number(reg.status) : CONFIG.MEAL_STATUS.ON_TIME.id;
+            const effectiveStatus = hasValidReg ? Number(reg.status) : defaultStatusId;
 
             list.push({
                 memberId: member.id,
@@ -1888,10 +1903,13 @@ renderAdminReminders(dateStr, mealTypeId) {
     if (!tbody) return;
 
     if (specialMembers.length === 0) {
+        const isDefaultNoMeal = getDefaultMealStatusId(targetDate, targetMeal) === CONFIG.MEAL_STATUS.NO_MEAL.id;
         tbody.innerHTML = `
                 <tr>
-                    <td colspan="6" class="py-4 text-success fw-bold">
-                        🎉 Tất cả ${activeMembers.length} thành viên đều ăn đúng giờ (chưa có ai báo ăn sau hoặc nghỉ ăn).
+                    <td colspan="6" class="py-4 ${isDefaultNoMeal ? "text-muted" : "text-success"} fw-bold">
+                        ${isDefaultNoMeal
+                            ? `ℹ️ Bữa trưa Chủ Nhật mặc định Không ăn (chưa có thành viên nào tự đăng ký Ăn đúng giờ hoặc Ăn sau).`
+                            : `🎉 Tất cả ${activeMembers.length} thành viên đều ăn đúng giờ (chưa có ai báo ăn sau hoặc nghỉ ăn).`}
                     </td>
                 </tr>
             `;

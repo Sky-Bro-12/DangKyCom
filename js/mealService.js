@@ -76,8 +76,11 @@ const MealService = {
             const reminderEndDate = new Date(todayDate);
             reminderEndDate.setHours(meal.reminderEndHour, meal.reminderEndMinute, 0, 0);
 
+            const defaultStatusId = getDefaultMealStatusId(dateStr, meal.id);
             const currentReg = registrations.find(r => Number(r.mealType) === Number(meal.id));
-            const status = currentReg ? Number(currentReg.status) : CONFIG.MEAL_STATUS.ON_TIME.id;
+            const status = (currentReg && currentReg.status !== null && currentReg.status !== undefined && Number(currentReg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+                ? Number(currentReg.status)
+                : defaultStatusId;
             const statusInfo = getMealStatusInfo(status);
 
             // Nếu đã qua giờ ăn đúng giờ mà thành viên đăng ký Ăn sau vẫn chưa đánh "Đã ăn" -> nhắc ăn sớm & đánh "Đã ăn"
@@ -127,8 +130,11 @@ const MealService = {
             // Nhắc nhở thành viên về trạng thái bữa ăn trước giờ khóa
             if (!isPastDeadline) {
                 let text = "";
-                if (currentReg && currentReg.status !== CONFIG.MEAL_STATUS.ON_TIME.id) {
-                    text = `Bữa ${meal.name}: Bạn đang chọn <strong class="text-danger">${statusInfo.name}</strong>. Có thể đổi lại trước ${meal.deadline} (còn ${timeFormatted}).`;
+                if (status !== defaultStatusId) {
+                    const highlightClass = status === CONFIG.MEAL_STATUS.ON_TIME.id ? "text-success" : "text-danger";
+                    text = `Bữa ${meal.name}: Bạn đang chọn <strong class="${highlightClass}">${statusInfo.name}</strong>. Có thể đổi lại trước ${meal.deadline} (còn ${timeFormatted}).`;
+                } else if (defaultStatusId === CONFIG.MEAL_STATUS.NO_MEAL.id) {
+                    text = `Bữa ${meal.name} (Chủ Nhật): Mặc định là <strong class="text-secondary">Không ăn</strong>. Nếu muốn <strong>Ăn đúng giờ</strong> hoặc <strong>Ăn sau</strong>, vui lòng tự đăng ký trước ${meal.deadline} (còn ${timeFormatted}).`;
                 } else {
                     text = `Bữa ${meal.name}: Mặc định là <strong class="text-success">Ăn đúng giờ</strong>. Nếu cần đổi sang Ăn sau hoặc Không ăn, vui lòng chọn trước ${meal.deadline} (còn ${timeFormatted}).`;
                 }
@@ -207,6 +213,7 @@ const MealService = {
                 ? Boolean(selection.afterMealConfirmed)
                 : false;
 
+            const defaultStatusId = getDefaultMealStatusId(dateStr, selection.mealType);
             if (existingIndex >= 0) {
                 const existing = allRegistrations[existingIndex];
                 const prevStatus = Number(existing.status);
@@ -233,8 +240,8 @@ const MealService = {
                     existing.afterMealConfirmedAt = nextAfterMealConfirmed ? nowIso : null;
                     changedItems.push(existing);
                 }
-            } else if (nextStatus !== CONFIG.MEAL_STATUS.ON_TIME.id) {
-                // Chỉ tạo bản ghi mới khi khác mặc định (Ăn sau hoặc Không ăn) để lưu & tải nhanh hơn
+            } else if (nextStatus !== defaultStatusId) {
+                // Chỉ tạo bản ghi mới khi khác mặc định để lưu & tải nhanh hơn (ngày thường khác Ăn đúng giờ; riêng trưa Chủ Nhật khác Không ăn)
                 const newId = allRegistrations.length > 0 ?
                     Math.max(...allRegistrations.map(r => Number(r.id) || 0)) + 1 : 1;
 
