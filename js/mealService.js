@@ -444,7 +444,12 @@ const MealService = {
             return { allowed: false, meals: [] };
         }
 
-        const activeMembers = allMembers.filter(m => m.isActive);
+        const viewerRole = normalizeMemberRole(currentMember.role);
+        const viewerRoleInfo = getRoleInfo(currentMember.role);
+        // Chỉ lấy thành viên đang hoạt động có cùng vai trò (Cha/Thầy chỉ xem Cha/Thầy; Dự tu chỉ xem Dự tu)
+        const sameRoleMembers = allMembers.filter(m =>
+            m.isActive && normalizeMemberRole(m.role) === viewerRole
+        );
         const dateRegs = DB.getRegistrations().filter(r => r.mealDate === dateStr);
         const mealDefs = [
             CONFIG.MEAL_TYPES.BREAKFAST,
@@ -470,7 +475,7 @@ const MealService = {
             );
 
             const peers = [];
-            activeMembers.forEach(m => {
+            sameRoleMembers.forEach(m => {
                 const reg = afterMealRegs.find(r => Number(r.memberId) === Number(m.id));
                 if (!reg) return;
 
@@ -488,14 +493,11 @@ const MealService = {
                 });
             });
 
-            // Ưu tiên người Chưa ăn lên trên, sau đó Cha/Thầy trước Dự tu, rồi theo tên A-Z
+            // Ưu tiên người Chưa ăn lên trên, sau đó theo tên A-Z
             peers.sort((a, b) => {
                 const eatenOrderA = a.afterMealConfirmed ? 1 : 0;
                 const eatenOrderB = b.afterMealConfirmed ? 1 : 0;
                 if (eatenOrderA !== eatenOrderB) return eatenOrderA - eatenOrderB;
-                const roleOrderA = a.role === CONFIG.ROLES.PRIEST ? 0 : 1;
-                const roleOrderB = b.role === CONFIG.ROLES.PRIEST ? 0 : 1;
-                if (roleOrderA !== roleOrderB) return roleOrderA - roleOrderB;
                 return a.memberName.localeCompare(b.memberName, "vi");
             });
 
@@ -513,6 +515,8 @@ const MealService = {
 
         return {
             allowed: meals.length > 0,
+            viewerRole,
+            viewerRoleInfo,
             meals
         };
     },

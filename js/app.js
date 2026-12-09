@@ -658,11 +658,20 @@ buildMealRegisterSyncSignature(memberId, dateStr) {
         return ownSig;
     }
 
+    const currentMember = DB.getMembers().find(m => Number(m.id) === Number(memberId));
+    const viewerRole = currentMember ? normalizeMemberRole(currentMember.role) : null;
+    const sameRoleMemberIds = new Set(
+        DB.getMembers()
+            .filter(m => m.isActive && (!viewerRole || normalizeMemberRole(m.role) === viewerRole))
+            .map(m => Number(m.id))
+    );
+
     const peerSig = DB.getRegistrations()
         .filter(r =>
             r.mealDate === dateStr &&
             afterMealMealIds.includes(Number(r.mealType)) &&
-            Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+            Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id &&
+            sameRoleMemberIds.has(Number(r.memberId))
         )
         .map(r => `${r.memberId}:${r.mealType}:${r.afterMealConfirmed ? 1 : 0}:${r.afterMealConfirmedAt || ""}`)
         .sort()
@@ -682,12 +691,13 @@ renderAfterMealPeersSection(memberId, dateStr) {
         return;
     }
 
+    const roleLabel = peersRes.viewerRoleInfo ? peersRes.viewerRoleInfo.label : "Thành viên";
     section.classList.remove("d-none");
     section.innerHTML = `
         <div class="card shadow-sm border-warning">
             <div class="card-header bg-warning bg-opacity-25 text-dark fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <span>🍲 THEO DÕI NGƯỜI ĐĂNG KÝ ĂN SAU (ĐÃ ĂN / CHƯA ĂN)</span>
-                <span class="small fw-normal text-muted">Chỉ hiển thị cho tài khoản có đăng ký Ăn sau ở bữa tương ứng</span>
+                <span>🍲 THEO DÕI ${this.escapeHtml(roleLabel.toUpperCase())} ĐĂNG KÝ ĂN SAU (ĐÃ ĂN / CHƯA ĂN)</span>
+                <span class="small fw-normal text-muted">Chỉ hiển thị những người cùng vai trò (${this.escapeHtml(roleLabel)}) đang đăng ký Ăn sau</span>
             </div>
             <div class="card-body">
                 ${peersRes.meals.map((group, groupIdx) => {
