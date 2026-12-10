@@ -740,7 +740,7 @@ renderAfterMealPeersSection(memberId, dateStr) {
                                     <thead class="table-light">
                                         <tr>
                                             <th style="width: 50px;">STT</th>
-                                            <th class="text-start">Họ và tên</th>
+                                            <th class="text-start">Tên Thánh - Họ Tên</th>
                                             <th>Vai trò</th>
                                             <th>Tình trạng</th>
                                             <th>Giờ xác nhận đã ăn</th>
