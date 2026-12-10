@@ -4,8 +4,9 @@
 
 const AuthService = {
     // Đăng nhập
-    login(userName, password) {
-        if (!userName || !password) {
+    login(userName, password, options = {}) {
+        const verifiedByFirebaseAuth = Boolean(options && options.verifiedByFirebaseAuth);
+        if (!userName || (!password && !verifiedByFirebaseAuth)) {
             return {
                 success: false,
                 message: "Vui lòng nhập đầy đủ tên tài khoản và mật khẩu!"
@@ -16,8 +17,8 @@ const AuthService = {
         const users = DB.getUsers();
 
         const user = users.find(u =>
-            u.userName.toLowerCase() === cleanUserName &&
-            u.password === password
+            String(u.userName || "").toLowerCase() === cleanUserName &&
+            (verifiedByFirebaseAuth || u.password === password)
         );
 
         if (!user) {
@@ -48,7 +49,8 @@ const AuthService = {
             userName: user.userName,
             role: resolvedRole,
             memberId: user.memberId,
-            fullName: user.fullName
+            fullName: user.fullName,
+            authUid: user.authUid || null
         };
 
         DB.set(CONFIG.STORAGE_KEYS.CURRENT_USER, sessionUser);
@@ -60,8 +62,66 @@ const AuthService = {
         };
     },
 
-    // Đăng nhập có đồng bộ Cloud tiết kiệm cho nhiều thiết bị (luôn xác thực theo mật khẩu mới nhất trên Cloud khi chưa đồng bộ bảng users)
+    // Đăng nhập bảo mật qua Firebase Authentication (không cần mở quyền đọc công khai bảng users)
     async loginAsync(userName, password) {
+        if (!userName || !password) {
+            return {
+                success: false,
+                message: "Vui lòng nhập đầy đủ tên tài khoản và mật khẩu!"
+            };
+        }
+
+        if (typeof DB !== "undefined" && DB.isCloudReady && DB.auth) {
+            const authEmail = DB.toInternalAuthEmail(userName);
+            DB._isSigningIn = true;
+            try {
+                let cred = null;
+                try {
+                    cred = await DB.auth.signInWithEmailAndPassword(authEmail, password);
+                } catch (authErr) {
+                    const code = authErr && authErr.code ? authErr.code : "";
+                    if (code === "auth/too-many-requests") {
+                        return {
+                            success: false,
+                            message: "Đăng nhập sai quá nhiều lần. Vui lòng đợi ít phút rồi thử lại!"
+                        };
+                    }
+                    return {
+                        success: false,
+                        message: "Tên tài khoản hoặc mật khẩu không chính xác!"
+                    };
+                }
+
+                await DB.ensureMembersLoaded();
+                const profile = cred && cred.user
+                    ? await DB.fetchSignedInUserProfile(cred.user.uid, userName)
+                    : null;
+
+                if (!profile) {
+                    try { await DB.auth.signOut(); } catch (e) {}
+                    return {
+                        success: false,
+                        message: "Không tìm thấy hồ sơ tài khoản hợp lệ trên hệ thống!"
+                    };
+                }
+
+                const res = this.login(profile.userName || userName, password, { verifiedByFirebaseAuth: true });
+                if (!res.success) {
+                    try { await DB.auth.signOut(); } catch (e) {}
+                    return res;
+                }
+
+                if (this.isAdmin()) {
+                    DB.ensureUsersSyncStarted();
+                }
+
+                return res;
+            } finally {
+                DB._isSigningIn = false;
+            }
+        }
+
+        // Chế độ offline / local-only (khi chưa bật Firebase Auth SDK)
         if (typeof DB !== "undefined" && DB.isCloudReady) {
             await DB.ensureMembersLoaded();
 
@@ -75,7 +135,6 @@ const AuthService = {
 
         let res = this.login(userName, password);
         if (!res.success && typeof DB !== "undefined" && DB.isCloudReady) {
-            // Dự phòng thử đồng bộ lại toàn bộ users/members nếu vừa có thay đổi hoặc viết hoa/thường đặc biệt
             const fetched = await DB.syncAuthDataFromCloud();
             if (fetched) {
                 res = this.login(userName, password);
@@ -92,6 +151,14 @@ const AuthService = {
     // Đăng xuất
     logout() {
         DB.remove(CONFIG.STORAGE_KEYS.CURRENT_USER);
+        if (typeof DB !== "undefined") {
+            if (typeof DB.stopUsersSync === "function") {
+                DB.stopUsersSync();
+            }
+            if (DB.auth && typeof DB.auth.signOut === "function") {
+                DB.auth.signOut().catch(() => {});
+            }
+        }
         this.triggerAuthChange(null);
     },
 

@@ -1,0 +1,60 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Admin duy nhất (xác thực qua Firebase Auth UID & email nội bộ)
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.uid == 'pt7EdnYXI9g3gYiWkSRkoONYIE52' ||
+        request.auth.token.email == 'admin@dangkycom.local'
+      );
+    }
+
+    function authMemberId() {
+      return get(/databases/$(database)/documents/auth_links/$(request.auth.uid)).data.memberId;
+    }
+
+    // Danh sách thành viên rút gọn & cấu hình giờ ăn/khóa cho trang QR công khai
+    match /app_cache/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Bảng tài khoản users: CHẶN HOÀN TOÀN truy cập chưa đăng nhập
+    match /users/{userDocId} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.authUid == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    // Bảng ánh xạ Firebase UID <-> memberId
+    match /auth_links/{uid} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow write: if isAdmin();
+    }
+
+    // Danh sách thành viên gốc
+    match /members/{memberDocId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Đăng ký cơm: trang QR công khai chỉ được đọc; ghi/sửa chỉ dành cho Admin hoặc chính thành viên đang đăng nhập
+    match /registrations/{regDocId} {
+      allow read: if true;
+      allow create, update: if isAdmin() || (
+        isSignedIn() &&
+        request.resource.data.memberId == authMemberId()
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Nhật ký can thiệp
+    match /histories/{historyDocId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

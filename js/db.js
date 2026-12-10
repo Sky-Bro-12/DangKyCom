@@ -8,6 +8,9 @@
 
 const DB = {
     firestore: null,
+    auth: null,
+    secAuthApp: null,
+    usersUnsub: null,
     isCloudReady: false,
     unsubscribers: [],
     syncedCollections: new Set(),
@@ -18,6 +21,8 @@ const DB = {
     isMembersFallbackActive: false,
     isMutatingCloud: false,
     isCleaningOldHistory: false,
+    _isSigningIn: false,
+    _initialAuthChecked: false,
     lastCloudError: null,
     PENDING_REGS_KEY: "meal_app_pending_registrations",
     LAST_AUTO_CLEANUP_KEY: "meal_app_last_auto_cleanup_date",
@@ -123,12 +128,33 @@ const DB = {
                 firebase.initializeApp(FIREBASE_CONFIG);
             }
             this.firestore = firebase.firestore();
+            this.auth = (typeof firebase.auth === "function") ? firebase.auth() : null;
 
             // Sử dụng localStorage làm cache tức thì thay cho Firestore IndexedDB persistence
             // để mỗi lần ghi/đọc trên nhiều thiết bị luôn đồng bộ trực tiếp với máy chủ trong ~150ms
             this.isCloudReady = true;
             console.log("🔥 Đã kết nối thành công Google Firebase Firestore!");
             this.updateCloudStatusBadge(true);
+
+            // Lắng nghe trạng thái Firebase Auth để đồng bộ phiên và bảo vệ dữ liệu users
+            if (this.auth && typeof this.auth.onAuthStateChanged === "function") {
+                this.auth.onAuthStateChanged(fbUser => {
+                    if (fbUser) {
+                        this._initialAuthChecked = true;
+                        if (typeof AuthService !== "undefined" && AuthService.isAdmin()) {
+                            this.ensureUsersSyncStarted();
+                        }
+                        this.flushPendingRegistrationsToCloud();
+                    } else if (!this._isSigningIn) {
+                        const firstCheck = !this._initialAuthChecked;
+                        this._initialAuthChecked = true;
+                        this.stopUsersSync();
+                        if (firstCheck && typeof AuthService !== "undefined" && AuthService.getCurrentUser()) {
+                            AuthService.logout();
+                        }
+                    }
+                });
+            }
 
             // Bắt đầu lắng nghe dữ liệu thời gian thực (Realtime listeners)
             this.startRealtimeSync();
@@ -278,8 +304,8 @@ const DB = {
             }, err => this.handleCloudListenerError("registrations", err));
         this.unsubscribers.push(regsUnsub);
 
-        // 3. Nếu đang đăng nhập với quyền Admin, mới bật đồng bộ bảng tài khoản users
-        if (typeof AuthService !== "undefined" && AuthService.isAdmin()) {
+        // 3. Nếu đang đăng nhập với quyền Admin (và đã xác thực Firebase Auth), mới bật đồng bộ bảng tài khoản users
+        if (typeof AuthService !== "undefined" && AuthService.isAdmin() && (!this.auth || this.auth.currentUser)) {
             this.ensureUsersSyncStarted();
         }
 
@@ -320,6 +346,7 @@ const DB = {
     // Chỉ bật lắng nghe bảng tài khoản (users) cho Admin
     ensureUsersSyncStarted() {
         if (!this.firestore || !this.isCloudReady || this.isUsersSyncActive) return;
+        if (this.auth && !this.auth.currentUser) return;
         this.isUsersSyncActive = true;
 
         const usersUnsub = this.firestore.collection("users").onSnapshot(snapshot => {
@@ -327,10 +354,6 @@ const DB = {
             this.syncedCollections.add("users");
 
             if (snapshot.empty) {
-                const localUsers = this.getUsers();
-                if (localUsers.length > 0) {
-                    this.pushCollectionToCloud("users", localUsers);
-                }
                 return;
             }
 
@@ -339,10 +362,24 @@ const DB = {
             this.set(CONFIG.STORAGE_KEYS.USERS, cloudUsers);
             window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "users" } }));
         }, err => this.handleCloudListenerError("users", err));
+        this.usersUnsub = usersUnsub;
         this.unsubscribers.push(usersUnsub);
 
         // Chạy dọn tự động lịch sử > 1 tháng (tối đa 1 lần/ngày khi Admin mở trang)
         this.runAutoCleanupIfDue();
+    },
+
+    stopUsersSync() {
+        if (typeof this.usersUnsub === "function") {
+            try {
+                this.usersUnsub();
+            } catch (e) {
+                console.warn("Lỗi dừng đồng bộ bảng users:", e);
+            }
+            this.unsubscribers = this.unsubscribers.filter(unsub => unsub !== this.usersUnsub);
+        }
+        this.usersUnsub = null;
+        this.isUsersSyncActive = false;
     },
 
     // Đảm bảo đã có danh sách thành viên (chỉ tốn 1 lượt đọc từ members_bundle)
@@ -837,6 +874,275 @@ const DB = {
         return res;
     },
 
+    toInternalAuthEmail(userName) {
+        const clean = String(userName || "").trim().toLowerCase().replace(/\s+/g, "");
+        if (!clean) return "";
+        return clean.includes("@") ? clean : `${clean}@dangkycom.local`;
+    },
+
+    getSecondaryAuth() {
+        if (typeof firebase === "undefined" || typeof firebase.auth !== "function" || typeof FIREBASE_CONFIG === "undefined") {
+            return null;
+        }
+        const appName = "AccountProvisioner";
+        if (!this.secAuthApp) {
+            const existing = (firebase.apps || []).find(a => a.name === appName);
+            this.secAuthApp = existing || firebase.initializeApp(FIREBASE_CONFIG, appName);
+        }
+        return typeof this.secAuthApp.auth === "function" ? this.secAuthApp.auth() : null;
+    },
+
+    async fetchSignedInUserProfile(uid, userName = "", timeoutMs = 8000) {
+        if (!uid) return null;
+        if (!this.firestore || !this.isCloudReady) {
+            const localUsers = this.getUsers();
+            return localUsers.find(u => u.authUid === uid || (userName && (u.userName || "").toLowerCase() === userName.trim().toLowerCase())) || null;
+        }
+
+        const lookupPromise = (async () => {
+            let profile = null;
+            const snap = await this.firestore.collection("users").where("authUid", "==", String(uid)).limit(1).get();
+            if (!snap.empty) {
+                const doc = snap.docs[0];
+                profile = { ...doc.data(), id: doc.data().id || doc.id };
+            } else {
+                const linkDoc = await this.firestore.collection("auth_links").doc(String(uid)).get();
+                if (linkDoc.exists && linkDoc.data() && linkDoc.data().userDocId) {
+                    const uDoc = await this.firestore.collection("users").doc(String(linkDoc.data().userDocId)).get();
+                    if (uDoc.exists) {
+                        profile = { ...uDoc.data(), id: uDoc.data().id || uDoc.id };
+                    }
+                }
+            }
+
+            if (profile) {
+                const users = this.getUsers();
+                const idx = users.findIndex(u =>
+                    (u.authUid && u.authUid === profile.authUid) ||
+                    (u.id && u.id === profile.id) ||
+                    ((u.userName || "").toLowerCase() === (profile.userName || "").toLowerCase())
+                );
+                if (idx >= 0) {
+                    users[idx] = profile;
+                } else {
+                    users.push(profile);
+                }
+                this.set(CONFIG.STORAGE_KEYS.USERS, users);
+            }
+            return profile;
+        })();
+
+        let timerId = null;
+        const timeoutPromise = new Promise((_, reject) => {
+            timerId = setTimeout(() => reject(new Error("Timeout tải hồ sơ tài khoản")), timeoutMs);
+        });
+
+        try {
+            return await Promise.race([lookupPromise, timeoutPromise]);
+        } catch (err) {
+            console.warn("Lỗi tải hồ sơ Firebase Auth:", err);
+            const localUsers = this.getUsers();
+            return localUsers.find(u => u.authUid === uid) || null;
+        } finally {
+            if (timerId) clearTimeout(timerId);
+        }
+    },
+
+    async syncAuthMetadataToCloud(userObj, authUid, authEmail) {
+        if (!userObj || !authUid) return;
+        userObj.authUid = authUid;
+        userObj.authEmail = authEmail;
+
+        const users = this.getUsers();
+        const idx = users.findIndex(u => u.id === userObj.id || ((u.userName || "").toLowerCase() === (userObj.userName || "").toLowerCase()));
+        if (idx >= 0) {
+            users[idx].authUid = authUid;
+            users[idx].authEmail = authEmail;
+            this.set(CONFIG.STORAGE_KEYS.USERS, users);
+        }
+
+        if (this.firestore && this.isCloudReady) {
+            const batch = this.firestore.batch();
+            const userDocId = String(userObj.id || userObj.userName);
+            batch.set(this.firestore.collection("users").doc(userDocId), {
+                ...userObj,
+                authUid,
+                authEmail
+            }, { merge: true });
+            batch.set(this.firestore.collection("auth_links").doc(String(authUid)), {
+                authUid,
+                authEmail,
+                userDocId,
+                userName: userObj.userName || "",
+                memberId: userObj.memberId ?? null,
+                role: userObj.role || ""
+            });
+            await batch.commit();
+        }
+    },
+
+    async provisionAuthUserInCloud(userObj, rawPassword = "") {
+        if (!userObj || !userObj.userName || !this.isCloudReady || !this.firestore) {
+            return { ok: false, skipped: true };
+        }
+        const secAuth = this.getSecondaryAuth();
+        if (!secAuth) return { ok: false, skipped: true };
+
+        const authEmail = this.toInternalAuthEmail(userObj.userName);
+        const pwd = String(rawPassword || userObj.password || "Member@12345");
+        try {
+            const cred = await secAuth.createUserWithEmailAndPassword(authEmail, pwd);
+            const uid = cred && cred.user ? cred.user.uid : null;
+            if (uid) {
+                await this.syncAuthMetadataToCloud(userObj, uid, authEmail);
+            }
+            return { ok: true, authUid: uid, authEmail };
+        } catch (err) {
+            if (err && err.code === "auth/email-already-in-use") {
+                try {
+                    const signInCred = await secAuth.signInWithEmailAndPassword(authEmail, pwd);
+                    const uid = signInCred && signInCred.user ? signInCred.user.uid : null;
+                    if (uid) {
+                        await this.syncAuthMetadataToCloud(userObj, uid, authEmail);
+                    }
+                    return { ok: true, authUid: uid, authEmail, reused: true };
+                } catch (e2) {
+                    console.warn("Tài khoản Auth đã tồn tại nhưng không thể liên kết lại:", e2);
+                }
+            }
+            console.warn("Lỗi tạo tài khoản Firebase Auth:", err);
+            return { ok: false, error: err };
+        } finally {
+            try {
+                await secAuth.signOut();
+            } catch (_) {}
+        }
+    },
+
+    async provisionBulkAuthUsersInCloud(userObjs = []) {
+        if (!Array.isArray(userObjs) || userObjs.length === 0) return [];
+        const results = [];
+        for (const u of userObjs) {
+            this.saveSingleDocToCloud("users", u.id, u);
+            const res = await this.provisionAuthUserInCloud(u, u.password);
+            results.push({ user: u, ...res });
+        }
+        return results;
+    },
+
+    async updateAuthUserInCloud(oldUserSnapshot, updatedUser, newRawPassword = "") {
+        if (!updatedUser || !this.isCloudReady || !this.firestore) {
+            return { ok: false, skipped: true };
+        }
+        const oldName = oldUserSnapshot && oldUserSnapshot.userName ? String(oldUserSnapshot.userName).trim() : "";
+        const newName = updatedUser.userName ? String(updatedUser.userName).trim() : "";
+        const userNameChanged = Boolean(oldName && newName && oldName.toLowerCase() !== newName.toLowerCase());
+        const isTargetAdmin = (typeof normalizeMemberRole === "function" && normalizeMemberRole(updatedUser.role) === CONFIG.ROLES.ADMIN) ||
+            (oldUserSnapshot && oldUserSnapshot.id === "user_admin");
+
+        if (isTargetAdmin && !userNameChanged && newRawPassword && this.auth && this.auth.currentUser) {
+            try {
+                await this.auth.currentUser.updatePassword(String(newRawPassword));
+                return { ok: true };
+            } catch (err) {
+                console.warn("Không thể cập nhật mật khẩu Admin trên Firebase Auth:", err);
+                return { ok: false, error: err };
+            }
+        }
+
+        const secAuth = this.getSecondaryAuth();
+        if (!secAuth) return { ok: false, skipped: true };
+
+        try {
+            if (userNameChanged) {
+                const newEmail = this.toInternalAuthEmail(newName);
+                const targetPwd = String(newRawPassword || (oldUserSnapshot && oldUserSnapshot.password) || updatedUser.password || "Member@12345");
+                const newCred = await secAuth.createUserWithEmailAndPassword(newEmail, targetPwd);
+                const newUid = newCred && newCred.user ? newCred.user.uid : null;
+                if (newUid) {
+                    await this.syncAuthMetadataToCloud(updatedUser, newUid, newEmail);
+                }
+                await secAuth.signOut();
+
+                if (oldUserSnapshot && oldUserSnapshot.password) {
+                    try {
+                        const oldCred = await secAuth.signInWithEmailAndPassword(this.toInternalAuthEmail(oldName), String(oldUserSnapshot.password));
+                        if (oldCred && oldCred.user) {
+                            await oldCred.user.delete();
+                        }
+                    } catch (delErr) {
+                        console.warn("Không thể xóa tài khoản Auth cũ sau khi đổi username:", delErr);
+                    }
+                    if (oldUserSnapshot.authUid && oldUserSnapshot.authUid !== newUid) {
+                        try {
+                            await this.firestore.collection("auth_links").doc(String(oldUserSnapshot.authUid)).delete();
+                        } catch (_) {}
+                    }
+                }
+                return { ok: true, authUid: newUid, authEmail: newEmail };
+            }
+
+            if (newRawPassword && newName) {
+                const oldPwd = oldUserSnapshot && oldUserSnapshot.password ? String(oldUserSnapshot.password) : "";
+                if (!oldPwd) {
+                    return await this.provisionAuthUserInCloud(updatedUser, newRawPassword);
+                }
+                try {
+                    const cred = await secAuth.signInWithEmailAndPassword(this.toInternalAuthEmail(newName), oldPwd);
+                    if (cred && cred.user) {
+                        await cred.user.updatePassword(String(newRawPassword));
+                        if (!updatedUser.authUid) {
+                            await this.syncAuthMetadataToCloud(updatedUser, cred.user.uid, this.toInternalAuthEmail(newName));
+                        }
+                    }
+                    return { ok: true };
+                } catch (err) {
+                    if (err && err.code === "auth/user-not-found") {
+                        return await this.provisionAuthUserInCloud(updatedUser, newRawPassword);
+                    }
+                    console.warn("Không thể đổi mật khẩu thành viên trên Firebase Auth:", err);
+                    return { ok: false, error: err };
+                }
+            }
+
+            if (updatedUser.authUid) {
+                await this.syncAuthMetadataToCloud(updatedUser, updatedUser.authUid, updatedUser.authEmail || this.toInternalAuthEmail(newName));
+            }
+            return { ok: true };
+        } catch (err) {
+            console.warn("Lỗi đồng bộ cập nhật tài khoản Firebase Auth:", err);
+            return { ok: false, error: err };
+        } finally {
+            try {
+                await secAuth.signOut();
+            } catch (_) {}
+        }
+    },
+
+    async deleteAuthUsersInCloud(userObjs = []) {
+        if (!Array.isArray(userObjs) || userObjs.length === 0 || !this.isCloudReady) return;
+        const secAuth = this.getSecondaryAuth();
+        if (!secAuth) return;
+
+        for (const u of userObjs) {
+            if (!u || !u.userName || !u.password) continue;
+            if (typeof normalizeMemberRole === "function" && normalizeMemberRole(u.role) === CONFIG.ROLES.ADMIN) continue;
+            const authEmail = this.toInternalAuthEmail(u.userName);
+            try {
+                const cred = await secAuth.signInWithEmailAndPassword(authEmail, String(u.password));
+                if (cred && cred.user) {
+                    await cred.user.delete();
+                }
+            } catch (err) {
+                console.warn("Không thể xóa tài khoản Firebase Auth của", u.userName, err);
+            } finally {
+                try {
+                    await secAuth.signOut();
+                } catch (_) {}
+            }
+        }
+    },
+
     // Xóa vĩnh viễn dữ liệu thành viên trên Cloud Firestore và cập nhật lại danh sách thành viên còn lại trong cùng 1 batch nguyên tử
     async deleteMemberAndSyncToCloud(memberId, reindexedMembers = [], userDocIds = [], regDocIds = [], historyDocIds = []) {
         if (!this.firestore || !this.isCloudReady) return;
@@ -869,15 +1175,27 @@ const DB = {
                 console.warn("Không thể quét collection members, xóa theo docId trực tiếp:", e);
             }
 
-            // 2. Thu thập tất cả document users liên quan
+            // 2. Thu thập tất cả document users & auth_links liên quan
             userDocIds.forEach(uId => {
                 addDeleteOp(this.firestore.collection("users").doc(String(uId)));
             });
             try {
                 const usersSnap = await this.firestore.collection("users").where("memberId", "==", numId).get();
-                usersSnap.forEach(doc => addDeleteOp(doc.ref));
+                usersSnap.forEach(doc => {
+                    addDeleteOp(doc.ref);
+                    const uData = doc.data() || {};
+                    if (uData.authUid) {
+                        addDeleteOp(this.firestore.collection("auth_links").doc(String(uData.authUid)));
+                    }
+                });
             } catch (e) {
                 console.warn("Không thể truy vấn users theo memberId:", e);
+            }
+            try {
+                const authLinksSnap = await this.firestore.collection("auth_links").where("memberId", "==", numId).get();
+                authLinksSnap.forEach(doc => addDeleteOp(doc.ref));
+            } catch (e) {
+                console.warn("Không thể truy vấn auth_links theo memberId:", e);
             }
 
             // 3. Cập nhật lại mã (code 1..N) cho các thành viên còn lại và bản gộp members_bundle trong cùng batch

@@ -195,6 +195,9 @@ const MemberService = {
             users.push(newUser);
             DB.set(CONFIG.STORAGE_KEYS.USERS, users);
             DB.saveSingleDocToCloud("users", newUser.id, newUser);
+            if (typeof DB.provisionAuthUserInCloud === "function") {
+                DB.provisionAuthUserInCloud(newUser, newUser.password);
+            }
         }
 
         // Tự động sắp xếp theo vai trò & A-Z theo tên và đánh số mã thứ tự từ 1 đến hết
@@ -252,6 +255,7 @@ const MemberService = {
         const cleanPassword = (password || "").trim();
         const users = DB.getUsers();
         let user = users.find(u => u.memberId === memberId);
+        const oldUserSnapshot = user ? { ...user } : null;
 
         if (cleanUserName) {
             // Kiểm tra trùng username với user khác
@@ -286,17 +290,28 @@ const MemberService = {
             }
             DB.set(CONFIG.STORAGE_KEYS.USERS, users);
             DB.saveSingleDocToCloud("users", user.id, user);
+            if (oldUserSnapshot && typeof DB.updateAuthUserInCloud === "function") {
+                DB.updateAuthUserInCloud(oldUserSnapshot, user, cleanPassword);
+            } else if (!oldUserSnapshot && typeof DB.provisionAuthUserInCloud === "function") {
+                DB.provisionAuthUserInCloud(user, user.password);
+            }
         } else if (cleanPassword && user) {
             user.fullName = name;
             user.role = assignedRole;
             user.password = cleanPassword;
             DB.set(CONFIG.STORAGE_KEYS.USERS, users);
             DB.saveSingleDocToCloud("users", user.id, user);
+            if (typeof DB.updateAuthUserInCloud === "function") {
+                DB.updateAuthUserInCloud(oldUserSnapshot, user, cleanPassword);
+            }
         } else if (user) {
             user.fullName = name;
             user.role = assignedRole;
             DB.set(CONFIG.STORAGE_KEYS.USERS, users);
             DB.saveSingleDocToCloud("users", user.id, user);
+            if (typeof DB.updateAuthUserInCloud === "function") {
+                DB.updateAuthUserInCloud(oldUserSnapshot, user, "");
+            }
         }
 
         // Tự động sắp xếp lại theo vai trò & A-Z của tên và cập nhật mã thứ tự 1..N
@@ -466,6 +481,9 @@ const MemberService = {
 
         if (DB.isCloudReady) {
             DB.deleteMemberAndSyncToCloud(id, reindexedMembers, userDocIds, regDocIds, historyDocIds);
+            if (typeof DB.deleteAuthUsersInCloud === "function") {
+                DB.deleteAuthUsersInCloud(relatedUsers);
+            }
         }
 
         // 6. Nếu người dùng hiện tại đang đăng nhập là thành viên này thì tự động đăng xuất
@@ -539,6 +557,9 @@ const MemberService = {
         users.push(newUser);
         DB.set(CONFIG.STORAGE_KEYS.USERS, users);
         DB.saveSingleDocToCloud("users", newUser.id, newUser);
+        if (typeof DB.provisionAuthUserInCloud === "function") {
+            DB.provisionAuthUserInCloud(newUser, password);
+        }
 
         return {
             success: true,
@@ -558,6 +579,7 @@ const MemberService = {
         }
 
         const users = DB.getUsers();
+        const createdUsers = [];
         let createdCount = 0;
 
         membersWithoutAccount.forEach(member => {
@@ -591,10 +613,16 @@ const MemberService = {
             };
 
             users.push(newUser);
+            createdUsers.push(newUser);
             createdCount++;
         });
 
-        DB.saveUsers(users);
+        if (typeof DB.provisionBulkAuthUsersInCloud === "function" && DB.isCloudReady) {
+            DB.set(CONFIG.STORAGE_KEYS.USERS, users);
+            DB.provisionBulkAuthUsersInCloud(createdUsers);
+        } else {
+            DB.saveUsers(users);
+        }
 
         return {
             success: true,
