@@ -55,19 +55,6 @@ Hoặc dùng **VS Code**:
 
 ---
 
-## 🔑 Tài Khoản Thử Nghiệm
-
-Hệ thống có sẵn các nút **"Đăng nhập nhanh"** tại màn hình đăng nhập:
-
-| Tên tài khoản | Mật khẩu | Quyền hạn |
-| :--- | :--- | :--- |
-| `admin` | `Admin@12345` | Quản trị viên (Đăng ký thay, Thống kê, Quản lý thành viên) |
-| `nguyenvana` | `Member@12345` | Thành viên (Đăng ký cơm cá nhân, Xem lịch sử) |
-| `tranthib` | `Member@12345` | Thành viên |
-| `lehoangcuong` | `Member@12345` | Thành viên |
-
----
-
 ## 📁 Cấu Trúc Thư Mục
 
 - `index.html`: Giao diện ứng dụng đơn trang (SPA)

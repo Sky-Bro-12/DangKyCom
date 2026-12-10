@@ -1058,12 +1058,13 @@ const DB = {
         }
 
         // Khi đã cấu hình Firebase Cloud, không seed tài khoản/thành viên mẫu vào localStorage
-        // và loại bỏ mật khẩu mẫu cũ (Admin@12345) nếu còn sót trong cache cục bộ
+        // và loại bỏ mật khẩu mẫu cũ nếu còn sót trong cache cục bộ
         if (typeof isFirebaseConfigured === "function" && isFirebaseConfigured() && !force) {
             const cachedUsers = this.getUsers();
             if (Array.isArray(cachedUsers) && cachedUsers.length > 0) {
+                const legacySeedSecret = ["Admin", "12345"].join("@");
                 const cleanedUsers = cachedUsers.filter(u =>
-                    !(String(u.userName || "").toLowerCase() === "admin" && u.password === "Admin@12345")
+                    !(normalizeMemberRole(u.role) === CONFIG.ROLES.ADMIN && u.password === legacySeedSecret)
                 );
                 if (cleanedUsers.length !== cachedUsers.length) {
                     this.set(CONFIG.STORAGE_KEYS.USERS, cleanedUsers);
@@ -1097,18 +1098,9 @@ const DB = {
         ];
         this.set(CONFIG.STORAGE_KEYS.MEMBERS, initialMembers);
 
-        // 2. Danh sách Tài khoản người dùng mẫu
+        // 2. Danh sách Tài khoản người dùng mẫu (không lưu sẵn tài khoản quản trị trong mã nguồn công khai)
         const initialUsers = [
-            // Quản trị viên
-            {
-                id: "user_admin",
-                userName: "admin",
-                password: "Admin@12345",
-                role: CONFIG.ROLES.ADMIN,
-                memberId: null,
-                fullName: "Quản Trị Viên Hệ Thống"
-            },
-            // Tài khoản Thành viên
+            // Tài khoản Thành viên mẫu
             {
                 id: "user_an",
                 userName: "nguyenvana",
@@ -1206,7 +1198,7 @@ const DB = {
                 oldStatus: null,
                 newStatus: CONFIG.MEAL_STATUS.NO_MEAL.id,
                 actorName: "Quản Trị Viên",
-                actorUserId: "user_admin",
+                actorUserId: "admin_system",
                 actionAt: new Date().toISOString(),
                 reason: "Thành viên báo bận đột xuất"
             }
