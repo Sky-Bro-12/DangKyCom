@@ -1917,6 +1917,15 @@ renderAdminReminders(dateStr, mealTypeId) {
     if (mealSelect) mealSelect.value = targetMeal;
 
     const mealInfo = getMealTypeInfo(targetMeal);
+    const mealTimeInput = document.getElementById("adminMealTimeInput");
+    if (mealTimeInput) {
+        const isEditingMealTime = typeof document.activeElement !== "undefined" && document.activeElement === mealTimeInput;
+        if (!isEditingMealTime || this._lastReminderMealTimeMeal !== targetMeal) {
+            mealTimeInput.value = mealInfo.mealTime;
+        }
+        this._lastReminderMealTimeMeal = targetMeal;
+    }
+
     const deadlineInput = document.getElementById("adminMealDeadlineInput");
     if (deadlineInput) {
         const isEditingThisInput = typeof document.activeElement !== "undefined" && document.activeElement === deadlineInput;
@@ -1936,6 +1945,7 @@ renderAdminReminders(dateStr, mealTypeId) {
     const elTotal = document.getElementById("reminderTotalMembers");
     const elReg = document.getElementById("reminderRegisteredCount");
     const elUnreg = document.getElementById("reminderUnregisteredCount");
+    const elMealTimeBadge = document.getElementById("reminderMealTimeBadge");
     const elBadge = document.getElementById("reminderDeadlineBadge");
     const elTableBadge = document.getElementById("unregisteredTableCountBadge");
 
@@ -1943,6 +1953,7 @@ renderAdminReminders(dateStr, mealTypeId) {
     if (elReg) elReg.textContent = totalEatingCount;
     if (elUnreg) elUnreg.textContent = specialMembers.length;
     if (elTableBadge) elTableBadge.textContent = `${specialMembers.length} người`;
+    if (elMealTimeBadge) elMealTimeBadge.textContent = `🍽️ ${mealInfo.mealTime}`;
 
     if (elBadge) {
         if (checkDeadline.isExpired) {
@@ -2064,6 +2075,57 @@ async handleSaveMealDeadline() {
         if (saveBtn) {
             saveBtn.disabled = false;
             saveBtn.innerHTML = originalBtnHtml || "💾 Lưu giờ khóa";
+        }
+    }
+},
+
+async handleSaveMealTime() {
+    const mealSelect = document.getElementById("adminReminderMealType");
+    const mealTimeInput = document.getElementById("adminMealTimeInput");
+    const saveBtn = document.getElementById("adminSaveMealTimeBtn");
+
+    const targetMeal = mealSelect ? Number(mealSelect.value) : Number(this.activeAdminReminderMealType);
+    const rawTime = mealTimeInput ? mealTimeInput.value.trim() : "";
+
+    if (!/^\d{1,2}:\d{2}$/.test(rawTime)) {
+        this.showToast("Vui lòng chọn giờ ăn hợp lệ (HH:MM)!", "warning");
+        if (mealTimeInput) mealTimeInput.focus();
+        return;
+    }
+
+    const [hhStr, mmStr] = rawTime.split(":");
+    const hh = Number(hhStr);
+    const mm = Number(mmStr);
+    if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+        this.showToast("Giờ ăn không hợp lệ!", "danger");
+        return;
+    }
+    const formattedTime = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+
+    const mealTimesMap = getMealTimesMap();
+    mealTimesMap[String(targetMeal)] = formattedTime;
+
+    const mealInfo = getMealTypeInfo(targetMeal);
+    const originalBtnHtml = saveBtn ? saveBtn.innerHTML : "";
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = "⏳ Đang lưu...";
+    }
+
+    try {
+        const res = await DB.saveMealTimesToCloud(mealTimesMap);
+        this.renderAdminReminders(this.activeAdminReminderDate, targetMeal);
+        this.updateLiveCountdowns();
+
+        if (res.ok) {
+            this.showToast(`✅ Đã đổi giờ ăn ${mealInfo.name} thành ${formattedTime} và đồng bộ hệ thống!`, "success");
+        } else {
+            this.showToast(`⚠️ Đã đổi giờ ăn ${mealInfo.name} thành ${formattedTime} trên máy này (chưa đồng bộ được lên Cloud).`, "warning");
+        }
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = originalBtnHtml || "💾 Lưu giờ ăn";
         }
     }
 },

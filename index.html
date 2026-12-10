@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261210-1">
+    <link rel="stylesheet" href="css/style.css?v=20261210-2">
 </head>
 
 <body>
@@ -784,12 +784,12 @@
             <div class="card shadow-sm mb-4">
                 <div class="card-body">
                     <div class="row g-3 align-items-end">
-                        <div class="col-md-4">
+                        <div class="col-md-6 col-lg-3">
                             <label class="form-label fw-bold">Chọn ngày:</label>
                             <input type="date" id="adminReminderDate" class="form-control"
                                 onchange="App.handleAdminReminderFilterChange()">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6 col-lg-3">
                             <label class="form-label fw-bold">Chọn bữa ăn:</label>
                             <select id="adminReminderMealType" class="form-select"
                                 onchange="App.handleAdminReminderFilterChange()">
@@ -798,7 +798,21 @@
                                 <option value="2">Bữa chiều (Giờ ăn: 17:00 | Khóa: 15:00)</option>
                             </select>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6 col-lg-3">
+                            <label class="form-label fw-bold d-flex justify-content-between align-items-center mb-2">
+                                <span>🍽️ Sửa giờ ăn bữa này:</span>
+                                <span id="reminderMealTimeBadge" class="badge bg-info text-dark"><!-- Render bởi app.js --></span>
+                            </label>
+                            <div class="input-group">
+                                <input type="time" id="adminMealTimeInput" class="form-control fw-bold"
+                                    title="Chọn giờ ăn mới cho bữa ăn đang chọn">
+                                <button type="button" id="adminSaveMealTimeBtn" class="btn btn-success fw-bold"
+                                    onclick="App.handleSaveMealTime()" title="Lưu và đồng bộ giờ ăn mới">
+                                    💾 Lưu giờ ăn
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-6 col-lg-3">
                             <label class="form-label fw-bold d-flex justify-content-between align-items-center mb-2">
                                 <span>⏰ Sửa giờ khóa bữa này:</span>
                                 <span id="reminderDeadlineBadge" class="badge bg-secondary"><!-- Render bởi app.js --></span>
@@ -1426,17 +1440,17 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261210-1"></script>
-    <script src="js/firebase-config.js?v=20261210-1"></script>
-    <script src="js/timeSimulator.js?v=20261210-1"></script>
-    <script src="js/db.js?v=20261210-1"></script>
-    <script src="js/auth.js?v=20261210-1"></script>
-    <script src="js/notificationService.js?v=20261210-1"></script>
-    <script src="js/mealService.js?v=20261210-1"></script>
-    <script src="js/adminService.js?v=20261210-1"></script>
-    <script src="js/memberService.js?v=20261210-1"></script>
-    <script src="js/scheduler.js?v=20261210-1"></script>
-    <script src="js/app.js?v=20261210-1"></script>
+    <script src="js/config.js?v=20261210-2"></script>
+    <script src="js/firebase-config.js?v=20261210-2"></script>
+    <script src="js/timeSimulator.js?v=20261210-2"></script>
+    <script src="js/db.js?v=20261210-2"></script>
+    <script src="js/auth.js?v=20261210-2"></script>
+    <script src="js/notificationService.js?v=20261210-2"></script>
+    <script src="js/mealService.js?v=20261210-2"></script>
+    <script src="js/adminService.js?v=20261210-2"></script>
+    <script src="js/memberService.js?v=20261210-2"></script>
+    <script src="js/scheduler.js?v=20261210-2"></script>
+    <script src="js/app.js?v=20261210-2"></script>
 </body>
 
 </html>

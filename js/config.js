@@ -94,7 +94,8 @@ const CONFIG = {
         REGISTRATIONS: "meal_app_registrations",
         HISTORIES: "meal_app_histories",
         CURRENT_USER: "meal_app_current_user",
-        MEAL_DEADLINES: "meal_app_meal_deadlines"
+        MEAL_DEADLINES: "meal_app_meal_deadlines",
+        MEAL_TIMES: "meal_app_meal_times"
     }
 };
 
@@ -121,6 +122,35 @@ function getMealDeadlinesMap() {
     const map = {};
     Object.values(CONFIG.MEAL_TYPES).forEach(meal => {
         map[String(meal.id)] = meal.deadline;
+    });
+    return map;
+}
+
+// Áp dụng giờ ăn tùy chỉnh (nếu Admin có sửa thủ công) vào CONFIG.MEAL_TYPES
+function applyMealTimes(mealTimesMap) {
+    if (!mealTimesMap || typeof mealTimesMap !== "object") return;
+    Object.values(CONFIG.MEAL_TYPES).forEach(meal => {
+        const raw = mealTimesMap[meal.id] ?? mealTimesMap[String(meal.id)];
+        if (typeof raw === "string" && /^\d{1,2}:\d{2}$/.test(raw.trim())) {
+            const [hhStr, mmStr] = raw.trim().split(":");
+            const hh = Number(hhStr);
+            const mm = Number(mmStr);
+            if (Number.isInteger(hh) && Number.isInteger(mm) && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+                const formatted = `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+                meal.mealTime = formatted;
+                meal.reminderEnd = formatted;
+                meal.reminderEndHour = hh;
+                meal.reminderEndMinute = mm;
+            }
+        }
+    });
+}
+
+// Lấy map giờ ăn hiện tại theo ID bữa ăn ("0", "1", "2")
+function getMealTimesMap() {
+    const map = {};
+    Object.values(CONFIG.MEAL_TYPES).forEach(meal => {
+        map[String(meal.id)] = meal.mealTime;
     });
     return map;
 }
