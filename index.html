@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261210-7">
+    <link rel="stylesheet" href="css/style.css?v=20261210-8">
 </head>
 
 <body>
@@ -45,8 +45,7 @@
                 <!-- Trạng thái kết nối Cloud Database -->
                 <div class="d-flex align-items-center ms-lg-3 mt-2 mt-lg-0">
                     <span id="cloudStatusBadge" class="badge bg-warning text-dark d-flex align-items-center p-2"
-                        style="cursor: pointer;" onclick="App.showCloudGuideModal()"
-                        title="Bấm để xem hướng dẫn kết nối Firebase Cloud">
+                        title="Trạng thái kết nối cơ sở dữ liệu Firebase Cloud">
                         💾 LocalStorage (Chưa nối Cloud)
                     </span>
                 </div>
@@ -1097,60 +1096,6 @@
     </main>
 
     <!-- MODAL HƯỚNG DẪN KẾT NỐI FIREBASE CLOUD -->
-    <div class="modal fade" id="cloudGuideModal" tabindex="-1" aria-labelledby="cloudGuideModalLabel"
-        aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-centered">
-            <div class="modal-content shadow">
-                <div class="modal-header bg-success text-white">
-                    <h5 class="modal-title fw-bold" id="cloudGuideModalLabel">☁️ Kết Nối Google Firebase Firestore (Miễn
-                        Phí 100%)</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"
-                        aria-label="Close"></button>
-                </div>
-                <div class="modal-body p-4">
-                    <div class="alert alert-info">
-                        <strong>Mục đích:</strong> Kết nối Database Cloud để 100 nhân viên có thể dùng điện thoại đăng
-                        ký cơm đồng thời và dữ liệu tự động đồng bộ Realtime!
-                    </div>
-
-                    <h6 class="fw-bold text-success mb-2">📋 4 Bước Kết Nối Nhanh:</h6>
-                    <ol class="small mb-3">
-                        <li class="mb-2">Truy cập <a href="https://console.firebase.google.com/" target="_blank"
-                                class="fw-bold">console.firebase.google.com</a> và đăng nhập tài khoản Google.</li>
-                        <li class="mb-2">Bấm <strong>Add project</strong> &gt; Đặt tên (vd: <code>DangKyCom</code>).
-                        </li>
-                        <li class="mb-2">Tại menu bên trái: Chọn <strong>Build &gt; Firestore Database</strong> &gt; Bấm
-                            <strong>Create database</strong> (chọn vị trí <em>asia-southeast1 - Singapore</em> và chọn
-                            <em>Start in test mode</em>).</li>
-                        <li class="mb-2">Bấm vào biểu tượng <strong>Bánh răng (Project Settings)</strong> &gt; Cuộn
-                            xuống chọn Web <strong>(&lt;/&gt;)</strong> để lấy mã <code>firebaseConfig</code>.</li>
-                    </ol>
-
-                    <h6 class="fw-bold text-success mb-2">📁 Dán cấu hình vào file:</h6>
-                    <p class="small text-muted mb-2">Mở file <code
-                            class="text-danger fw-bold">js/firebase-config.js</code> trong mã nguồn và dán mã config của
-                        bạn vào đó. Sau đó lưu lại và tải lại trang!</p>
-
-                    <div class="border rounded p-3 bg-light mt-3">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <div>
-                                <strong class="text-dark">Đồng bộ dữ liệu mẫu lên Cloud</strong>
-                                <p class="text-muted small mb-0">Tải 10 thành viên và các bản ghi mẫu từ máy tính này
-                                    lên Cloud Firestore.</p>
-                            </div>
-                            <button class="btn btn-sm btn-primary" onclick="DB.syncAllToCloud()">
-                                🚀 Đẩy Dữ Liệu Lên Cloud
-                            </button>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
     <!-- MODAL CẤU HÌNH NHẮC NHỞ NHÓM ZALO -->
     <div class="modal fade" id="reminderBotConfigModal" tabindex="-1" aria-labelledby="reminderBotConfigModalLabel"
         aria-hidden="true">
@@ -1441,17 +1386,17 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261210-7"></script>
-    <script src="js/firebase-config.js?v=20261210-7"></script>
-    <script src="js/timeSimulator.js?v=20261210-7"></script>
-    <script src="js/db.js?v=20261210-7"></script>
-    <script src="js/auth.js?v=20261210-7"></script>
-    <script src="js/notificationService.js?v=20261210-7"></script>
-    <script src="js/mealService.js?v=20261210-7"></script>
-    <script src="js/adminService.js?v=20261210-7"></script>
-    <script src="js/memberService.js?v=20261210-7"></script>
-    <script src="js/scheduler.js?v=20261210-7"></script>
-    <script src="js/app.js?v=20261210-7"></script>
+    <script src="js/config.js?v=20261210-8"></script>
+    <script src="js/firebase-config.js?v=20261210-8"></script>
+    <script src="js/timeSimulator.js?v=20261210-8"></script>
+    <script src="js/db.js?v=20261210-8"></script>
+    <script src="js/auth.js?v=20261210-8"></script>
+    <script src="js/notificationService.js?v=20261210-8"></script>
+    <script src="js/mealService.js?v=20261210-8"></script>
+    <script src="js/adminService.js?v=20261210-8"></script>
+    <script src="js/memberService.js?v=20261210-8"></script>
+    <script src="js/scheduler.js?v=20261210-8"></script>
+    <script src="js/app.js?v=20261210-8"></script>
 </body>
 
 </html>

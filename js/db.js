@@ -1321,24 +1321,13 @@ const DB = {
         }
     },
 
-    // Nút kích hoạt đồng bộ toàn bộ dữ liệu mẫu lên Cloud
-    async syncAllToCloud() {
-        if (!this.isCloudReady) {
-            alert("Vui lòng cấu hình file js/firebase-config.js trước khi đồng bộ lên Cloud!");
-            return;
-        }
-        await this.pushCollectionToCloud("members", this.getMembers());
-        await this.saveMembersBundleToCloud(this.getMembers());
-        await this.pushCollectionToCloud("users", this.getUsers());
-        await this.pushCollectionToCloud("registrations", this.getRegistrations());
-        await this.pushCollectionToCloud("histories", this.getHistories());
-        alert("✅ Đã đồng bộ toàn bộ dữ liệu thành công lên Firebase Firestore!");
-    },
-
-    // Cập nhật badge trạng thái kết nối trên Navbar
+    // Cập nhật badge trạng thái kết nối trên Navbar (chỉ hiển thị trạng thái, không mở hộp thoại đẩy dữ liệu)
     updateCloudStatusBadge(isOnline, customMessage = null) {
         const badge = document.getElementById("cloudStatusBadge");
         if (!badge) return;
+
+        badge.style.cursor = "default";
+        badge.onclick = null;
 
         if (isOnline) {
             badge.className = "badge bg-light text-success border border-success me-2 d-flex align-items-center";
@@ -1351,13 +1340,7 @@ const DB = {
         } else {
             badge.className = "badge bg-warning text-dark me-2 d-flex align-items-center";
             badge.innerHTML = `💾 LocalStorage (Chưa nối Cloud)`;
-            badge.title = "Dữ liệu đang lưu trên máy này. Điền firebase-config.js để kết nối Cloud dùng cho 100 người.";
-            badge.style.cursor = "pointer";
-            badge.onclick = () => {
-                if (typeof App !== "undefined" && typeof App.showCloudGuideModal === "function") {
-                    App.showCloudGuideModal();
-                }
-            };
+            badge.title = "Dữ liệu đang lưu tạm trên thiết bị này.";
         }
     },
 

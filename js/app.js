@@ -2814,15 +2814,6 @@ showToast(message, type = "success") {
     toastEl.addEventListener("hidden.bs.toast", () => {
         toastEl.remove();
     });
-},
-
-// Hiển thị Modal hướng dẫn kết nối Firebase Cloud
-showCloudGuideModal() {
-    const modalEl = document.getElementById("cloudGuideModal");
-    if (modalEl) {
-        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        modal.show();
-    }
 }
 };
 
