@@ -13,8 +13,23 @@ service cloud.firestore {
       );
     }
 
+    // Chỉ cho phép tài khoản thật đã được Admin cấp trong auth_links (chặn người ngoài tự sign-up)
+    function isProvisionedUser() {
+      return isSignedIn() && exists(/databases/$(database)/documents/auth_links/$(request.auth.uid));
+    }
+
     function authMemberId() {
       return get(/databases/$(database)/documents/auth_links/$(request.auth.uid)).data.memberId;
+    }
+
+    function memberDoc(memberId) {
+      return exists(/databases/$(database)/documents/members/$(('member_' + string(memberId))))
+        ? get(/databases/$(database)/documents/members/$(('member_' + string(memberId))))
+        : get(/databases/$(database)/documents/members/$(string(memberId)));
+    }
+
+    function isActiveMember(memberId) {
+      return memberId != null && memberDoc(memberId).data.isActive == true;
     }
 
     // Danh sách thành viên rút gọn & cấu hình giờ ăn/khóa cho trang QR công khai
@@ -35,25 +50,42 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Danh sách thành viên gốc
+    // Danh sách thành viên gốc: chỉ Admin hoặc tài khoản thành viên hợp lệ mới được đọc
     match /members/{memberDocId} {
-      allow read: if isSignedIn();
+      allow read: if isAdmin() || isProvisionedUser();
       allow write: if isAdmin();
     }
 
-    // Đăng ký cơm: trang QR công khai chỉ được đọc; ghi/sửa chỉ dành cho Admin hoặc chính thành viên đang đăng nhập
+    // Đăng ký cơm: trang QR công khai chỉ được đọc; ghi/sửa chỉ dành cho Admin hoặc chính thành viên đang hoạt động
     match /registrations/{regDocId} {
       allow read: if true;
-      allow create, update: if isAdmin() || (
-        isSignedIn() &&
-        request.resource.data.memberId == authMemberId()
+      allow create: if isAdmin() || (
+        isProvisionedUser() &&
+        authMemberId() != null &&
+        isActiveMember(authMemberId()) &&
+        request.resource.data.memberId == authMemberId() &&
+        request.resource.data.mealDate is string &&
+        request.resource.data.mealDate.size() == 10 &&
+        request.resource.data.mealType in [0, 1, 2] &&
+        regDocId == (request.resource.data.mealDate + '_' + string(authMemberId()) + '_' + string(request.resource.data.mealType))
+      );
+      allow update: if isAdmin() || (
+        isProvisionedUser() &&
+        authMemberId() != null &&
+        isActiveMember(authMemberId()) &&
+        resource.data.memberId == authMemberId() &&
+        request.resource.data.memberId == authMemberId() &&
+        request.resource.data.mealDate is string &&
+        request.resource.data.mealDate.size() == 10 &&
+        request.resource.data.mealType in [0, 1, 2] &&
+        regDocId == (request.resource.data.mealDate + '_' + string(authMemberId()) + '_' + string(request.resource.data.mealType))
       );
       allow delete: if isAdmin();
     }
 
-    // Nhật ký can thiệp
+    // Nhật ký can thiệp: chỉ Admin hoặc tài khoản thành viên hợp lệ mới được đọc
     match /histories/{historyDocId} {
-      allow read: if isSignedIn();
+      allow read: if isAdmin() || isProvisionedUser();
       allow write: if isAdmin();
     }
   }

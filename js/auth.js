@@ -155,6 +155,9 @@ const AuthService = {
             if (typeof DB.stopUsersSync === "function") {
                 DB.stopUsersSync();
             }
+            if (DB.isCloudReady && DB.auth) {
+                DB.remove(CONFIG.STORAGE_KEYS.USERS);
+            }
             if (DB.auth && typeof DB.auth.signOut === "function") {
                 DB.auth.signOut().catch(() => {});
             }

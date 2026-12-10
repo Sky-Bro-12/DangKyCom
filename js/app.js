@@ -305,7 +305,7 @@ const App = {
         userNavInfo.innerHTML = `
             <div class="d-flex align-items-center text-white">
                 <span class="me-3">
-                    Xin chào, <strong>${currentUser.fullName || currentUser.userName}</strong>
+                    Xin chào, <strong>${this.escapeHtml(currentUser.fullName || currentUser.userName)}</strong>
                     ${roleBadge}
                 </span>
                 <button class="btn btn-sm btn-outline-light" onclick="App.handleLogout()">
@@ -1005,8 +1005,8 @@ renderAdminMeals(dateStr) {
     tbody.innerHTML = registrations.map((r, index) => `
             <tr>
                 <td>${index + 1}</td>
-                <td class="text-start fw-bold">${r.memberName}</td>
-                <td><span class="badge ${r.roleInfo.badgeClass}">${r.roleInfo.icon} ${r.roleInfo.label}</span></td>
+                <td class="text-start fw-bold">${this.escapeHtml(r.memberName)}</td>
+                <td><span class="badge ${r.roleInfo.badgeClass}">${r.roleInfo.icon} ${this.escapeHtml(r.roleInfo.label)}</span></td>
                 <td><span class="badge ${r.mealInfo.badgeClass}">${r.mealInfo.name}</span></td>
                 <td>
                     <span class="badge ${r.statusInfo.badgeClass}">${r.statusInfo.name}</span>
@@ -1025,7 +1025,7 @@ renderAdminMeals(dateStr) {
                         : ""}
                 </td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || `Mặc định (${getDefaultMealStatus(r.mealDate, r.mealType).name})`}</td>
-                <td class="small text-start">${r.lateReason || "-"}</td>
+                <td class="small text-start">${r.lateReason ? this.escapeHtml(r.lateReason) : "-"}</td>
             </tr>
         `).join("");
 },
@@ -1081,7 +1081,7 @@ renderAdminOverride() {
 
     selectMember.innerHTML = `
             <option value="">-- Chọn thành viên --</option>
-            ${activeMembers.map(m => `<option value="${m.id}">[${m.roleInfo ? m.roleInfo.label : m.role}] ${m.fullName}</option>`).join("")}
+            ${activeMembers.map(m => `<option value="${m.id}">[${this.escapeHtml(m.roleInfo ? m.roleInfo.label : m.role)}] ${this.escapeHtml(m.fullName)}</option>`).join("")}
         `;
 
     const dateInput = document.getElementById("overrideDate");
@@ -1151,13 +1151,13 @@ renderAdminHistory(dateStr) {
         return `
             <tr>
                 <td>${index + 1}</td>
-                <td class="text-start fw-bold">${h.memberName}</td>
+                <td class="text-start fw-bold">${this.escapeHtml(h.memberName)}</td>
                 <td><span class="badge ${h.mealInfo.badgeClass}">${h.mealInfo.name}</span></td>
                 <td>${hasOldStatus ? `<span class="badge ${h.oldStatusInfo.badgeClass}">${h.oldStatusInfo.name}</span>` : `<span class="badge ${defaultOldStatus.badgeClass}">${defaultOldStatus.name} (Mặc định)</span>`}</td>
                 <td>➡️ <span class="badge ${h.newStatusInfo.badgeClass}">${h.newStatusInfo.name}</span></td>
-                <td class="fw-bold">${h.actorName}</td>
+                <td class="fw-bold">${this.escapeHtml(h.actorName)}</td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(h.actionAt)}</td>
-                <td class="small text-start">${h.reason}</td>
+                <td class="small text-start">${this.escapeHtml(h.reason)}</td>
             </tr>
         `;
     }).join("");
@@ -1570,11 +1570,12 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
         const eatenTimeText = (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id && item.afterMealConfirmed && item.afterMealConfirmedAt)
             ? `<span class="text-success fw-medium">Đã ăn lúc ${new Date(item.afterMealConfirmedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</span>`
             : "";
+        const safeLateReason = item.lateReason ? this.escapeHtml(item.lateReason) : "";
         let noteText = '<span class="text-muted">-</span>';
-        if (item.lateReason && eatenTimeText) {
-            noteText = `<span class="text-danger fw-bold">Ăn lúc: ${item.lateReason}</span><br>${eatenTimeText}`;
-        } else if (item.lateReason) {
-            noteText = `<span class="text-danger fw-bold">Ăn lúc: ${item.lateReason}</span>`;
+        if (safeLateReason && eatenTimeText) {
+            noteText = `<span class="text-danger fw-bold">Ăn lúc: ${safeLateReason}</span><br>${eatenTimeText}`;
+        } else if (safeLateReason) {
+            noteText = `<span class="text-danger fw-bold">Ăn lúc: ${safeLateReason}</span>`;
         } else if (eatenTimeText) {
             noteText = eatenTimeText;
         }
@@ -1582,8 +1583,8 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
         return `
             <tr>
                 <td>${idx + 1}</td>
-                <td class="text-start fw-bold text-dark">${item.memberName}</td>
-                <td><span class="badge ${item.roleInfo.badgeClass}">${item.roleInfo.icon} ${item.roleInfo.label}</span></td>
+                <td class="text-start fw-bold text-dark">${this.escapeHtml(item.memberName)}</td>
+                <td><span class="badge ${item.roleInfo.badgeClass}">${item.roleInfo.icon} ${this.escapeHtml(item.roleInfo.label)}</span></td>
                 <td><span class="badge bg-light text-dark border">${mealIcon} ${item.mealName}</span></td>
                 <td>${statusBadge}</td>
                 <td class="small text-muted">${formattedTime}</td>
@@ -1995,15 +1996,15 @@ renderAdminReminders(dateStr, mealTypeId) {
         return `
                 <tr>
                     <td>${index + 1}</td>
-                    <td class="text-start fw-bold text-dark">${m.fullName}</td>
-                    <td>${m.department || "-"}</td>
+                    <td class="text-start fw-bold text-dark">${this.escapeHtml(m.fullName)}</td>
+                    <td>${m.department ? this.escapeHtml(m.department) : "-"}</td>
                     <td>
                         <span class="badge ${m.statusInfo.badgeClass}">${m.statusInfo.name}</span>
                         ${Number(m.mealStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
                             ? `<span class="badge ${m.afterMealConfirmed ? "bg-success" : "bg-danger"} ms-1">${m.afterMealConfirmed ? "✅ Đã ăn" : "⏳ Chưa ăn"}</span>`
                             : ""}
                     </td>
-                    <td>${user ? `<code>${user.userName}</code>` : '<span class="badge bg-secondary">Chưa có</span>'}</td>
+                    <td>${user ? `<code>${this.escapeHtml(user.userName)}</code>` : '<span class="badge bg-secondary">Chưa có</span>'}</td>
                     <td>
                         <a href="#admin-override" class="btn btn-sm btn-outline-primary w-100" 
                            onclick="App.prefillOverrideMember(${m.id}, '${targetDate}', ${targetMeal})">
@@ -2437,7 +2438,7 @@ renderAdminMembers() {
     if (deptDatalist) {
         const uniqueDepts = [...new Set(allMembers.map(m => (m.department || "").trim()).filter(Boolean))]
             .sort((a, b) => a.localeCompare(b, "vi"));
-        deptDatalist.innerHTML = uniqueDepts.map(d => `<option value="${d.replace(/"/g, "&quot;")}">`).join("");
+        deptDatalist.innerHTML = uniqueDepts.map(d => `<option value="${this.escapeHtml(d)}">`).join("");
     }
 
     // Đồng bộ lại giá trị ô tìm kiếm nếu view được render lại
@@ -2489,22 +2490,22 @@ renderAdminMembers() {
                     <span class="badge bg-light text-dark border px-2 py-1 fw-bold fs-6">#${m.code || m.id}</span>
                 </td>
                 <td class="text-start">
-                    <span class="fw-bold text-dark">${m.fullName}</span>
+                    <span class="fw-bold text-dark">${this.escapeHtml(m.fullName)}</span>
                 </td>
                 <td class="text-center">
-                    <span class="badge ${m.roleInfo.badgeClass}">${m.roleInfo.icon} ${m.roleInfo.label}</span>
+                    <span class="badge ${m.roleInfo.badgeClass}">${m.roleInfo.icon} ${this.escapeHtml(m.roleInfo.label)}</span>
                 </td>
                 <td class="text-center">
-                    ${m.department ? `<span class="badge bg-light text-dark border">${m.department}</span>` : `<span class="text-muted small">-</span>`}
+                    ${m.department ? `<span class="badge bg-light text-dark border">${this.escapeHtml(m.department)}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
                 <td>
                     ${m.hasAccount
-            ? `<code class="fw-bold text-primary">${m.userName}</code>`
+            ? `<code class="fw-bold text-primary">${this.escapeHtml(m.userName)}</code>`
             : '<span class="badge bg-secondary">Chưa cấp</span>'}
                 </td>
                 <td>
                     ${m.password
-            ? `<code class="text-secondary">${m.password}</code>`
+            ? `<code class="text-secondary">${this.escapeHtml(m.password)}</code>`
             : '<span class="text-muted small">Chưa có</span>'}
                 </td>
                 <td>
@@ -2761,12 +2762,12 @@ renderAdminAccounts() {
         return `
             <tr>
                 <td>${index + 1}</td>
-                <td class="text-start fw-bold">${u.fullName || "-"}</td>
-                <td><code>${u.userName}</code></td>
+                <td class="text-start fw-bold">${this.escapeHtml(u.fullName || "-")}</td>
+                <td><code>${this.escapeHtml(u.userName)}</code></td>
                 <td>
-                    <span class="badge ${roleInfo.badgeClass}">${roleInfo.icon} ${roleInfo.label}</span>
+                    <span class="badge ${roleInfo.badgeClass}">${roleInfo.icon} ${this.escapeHtml(roleInfo.label)}</span>
                 </td>
-                <td><code>${u.password}</code></td>
+                <td><code>${this.escapeHtml(u.password || "")}</code></td>
             </tr>
         `;
     }).join("");
