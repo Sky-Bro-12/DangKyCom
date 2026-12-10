@@ -1000,9 +1000,25 @@ const DB = {
             applyMealDeadlines(savedDeadlines);
         }
 
+        // Khi đã cấu hình Firebase Cloud, không seed tài khoản/thành viên mẫu vào localStorage
+        // và loại bỏ mật khẩu mẫu cũ (Admin@12345) nếu còn sót trong cache cục bộ
+        if (typeof isFirebaseConfigured === "function" && isFirebaseConfigured() && !force) {
+            const cachedUsers = this.getUsers();
+            if (Array.isArray(cachedUsers) && cachedUsers.length > 0) {
+                const cleanedUsers = cachedUsers.filter(u =>
+                    !(String(u.userName || "").toLowerCase() === "admin" && u.password === "Admin@12345")
+                );
+                if (cleanedUsers.length !== cachedUsers.length) {
+                    this.set(CONFIG.STORAGE_KEYS.USERS, cleanedUsers);
+                }
+            }
+            this.initFirebase();
+            return;
+        }
+
         const existingUsers = this.getUsers();
         if (existingUsers.length > 0 && !force) {
-            // Đã có dữ liệu trong LocalStorage
+            // Đã có dữ liệu trong LocalStorage (chế độ Local-only không có Firebase)
             this.initFirebase();
             return;
         }
