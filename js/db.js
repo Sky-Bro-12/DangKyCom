@@ -646,13 +646,25 @@ const DB = {
     },
 
     // Chỉ đẩy đúng các bản ghi đăng ký cơm vừa thay đổi (1-3 bản ghi) lên Cloud Firestore (tốc độ nhanh, không chờ IndexedDB)
-    async saveRegistrationItemsToCloud(items, timeoutMs = 5000) {
+    async saveRegistrationItemsToCloud(items, timeoutOrOptions = 5000, maybeOptions = null) {
         if (!Array.isArray(items) || items.length === 0) {
             return { synced: true };
         }
 
-        // Luôn đưa vào hàng đợi an toàn trước khi gửi
-        this.queuePendingRegistrations(items);
+        let timeoutMs = 5000;
+        let options = maybeOptions || {};
+        if (typeof timeoutOrOptions === "object" && timeoutOrOptions !== null) {
+            options = timeoutOrOptions;
+            timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 5000;
+        } else if (typeof timeoutOrOptions === "number" && timeoutOrOptions > 0) {
+            timeoutMs = timeoutOrOptions;
+        }
+
+        const queueOnFailure = !(options && options.queueOnFailure === false);
+        if (queueOnFailure) {
+            // Đưa vào hàng đợi tạm (chỉ dùng cho caller cho phép đồng bộ lại trước giờ khóa)
+            this.queuePendingRegistrations(items);
+        }
 
         if (!this.firestore || !this.isCloudReady) {
             return { synced: false, reason: "cloud_not_ready" };
@@ -714,10 +726,35 @@ const DB = {
         if (!pending || pending.length === 0) return;
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 
+        // Chặn tuyệt đối việc đẩy bù các đăng ký đã quá giờ khóa khi có mạng trở lại
+        const validPending = [];
+        const expiredPending = [];
+        pending.forEach(item => {
+            const isExpired = typeof MealService !== "undefined" &&
+                typeof MealService.checkMealDeadline === "function" &&
+                item && item.mealDate && item.mealType !== undefined &&
+                MealService.checkMealDeadline(item.mealDate, item.mealType).isExpired;
+            if (isExpired && !item._allowFlushAfterDeadline) {
+                expiredPending.push(item);
+            } else {
+                validPending.push(item);
+            }
+        });
+
+        if (expiredPending.length > 0) {
+            this.set(this.PENDING_REGS_KEY, validPending);
+            console.warn(`⚠️ Đã hủy ${expiredPending.length} bản ghi đăng ký lưu tạm do quá giờ khóa trước khi kịp đồng bộ.`);
+            if (typeof App !== "undefined" && typeof App.showMealSyncErrorAlert === "function") {
+                App.showMealSyncErrorAlert(`⚠️ Có ${expiredPending.length} thay đổi đăng ký cơm từ lúc mất mạng đã quá giờ khóa trước khi có mạng lại nên hệ thống KHÔNG tự đẩy lên máy chủ.`);
+            }
+        }
+
+        if (validPending.length === 0) return;
+
         try {
             const CHUNK_SIZE = 450;
-            for (let i = 0; i < pending.length; i += CHUNK_SIZE) {
-                const chunk = pending.slice(i, i + CHUNK_SIZE);
+            for (let i = 0; i < validPending.length; i += CHUNK_SIZE) {
+                const chunk = validPending.slice(i, i + CHUNK_SIZE);
                 const res = await this.saveRegistrationItemsToCloud(chunk);
                 if (!res.synced) break;
             }

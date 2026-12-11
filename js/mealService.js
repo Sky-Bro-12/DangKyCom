@@ -157,8 +157,9 @@ const MealService = {
         return reminders;
     },
 
-    // Chuẩn bị và lưu đăng ký vào bộ nhớ cục bộ, trả về danh sách các bản ghi vừa thay đổi để đẩy lên Cloud
-    prepareAndSaveLocalRegistrations(memberId, dateStr, selections) {
+    // Chuẩn bị (và tùy chọn lưu cục bộ) đăng ký cơm, trả về danh sách các bản ghi vừa thay đổi để đẩy lên Cloud
+    prepareAndSaveLocalRegistrations(memberId, dateStr, selections, options = {}) {
+        const deferLocalSave = Boolean(options && options.deferLocalSave);
         if (!memberId) {
             return { success: false, errors: ["Thông tin thành viên không hợp lệ!"], changedItems: [] };
         }
@@ -186,7 +187,7 @@ const MealService = {
         }
 
         const errors = [];
-        const allRegistrations = DB.getRegistrations();
+        const allRegistrations = deferLocalSave ? DB.getRegistrations().map(r => ({ ...r })) : DB.getRegistrations();
         const changedItems = [];
         let savedCount = 0;
         const nowIso = TimeSimulator.now().toISOString();
@@ -264,8 +265,8 @@ const MealService = {
             savedCount++;
         });
 
-        if (changedItems.length > 0) {
-            // Lưu ngay vào cache cục bộ
+        if (changedItems.length > 0 && !deferLocalSave) {
+            // Chỉ ghi vào cache cục bộ ngay nếu không ở chế độ chờ xác nhận Cloud
             DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
         }
 
@@ -273,6 +274,7 @@ const MealService = {
             success: errors.length === 0,
             savedCount,
             changedItems,
+            nextAllRegistrations: allRegistrations,
             errors
         };
     },
@@ -362,6 +364,7 @@ const MealService = {
         }
 
         const bypassTimeCheck = Boolean(options && options.bypassTimeCheck);
+        const deferLocalSave = Boolean(options && options.deferLocalSave);
         const targetMember = DB.getMembers().find(m => Number(m.id) === Number(memberId));
         if (!targetMember || !targetMember.isActive) {
             return {
@@ -385,7 +388,7 @@ const MealService = {
             }
         }
 
-        const allRegistrations = DB.getRegistrations();
+        const allRegistrations = deferLocalSave ? DB.getRegistrations().map(r => ({ ...r })) : DB.getRegistrations();
         const existingIndex = allRegistrations.findIndex(r =>
             Number(r.memberId) === Number(memberId) &&
             r.mealDate === dateStr &&
@@ -420,12 +423,15 @@ const MealService = {
             ? (options && options.confirmedBy ? options.confirmedBy : targetMember.fullName)
             : null;
 
-        DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
+        if (!deferLocalSave) {
+            DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
+        }
 
         return {
             success: true,
             changed: true,
             record: existing,
+            nextAllRegistrations: allRegistrations,
             memberName: targetMember.fullName,
             message: nextConfirmed ? "✅ Đã xác nhận: Đã ăn cơm xong!" : "⏳ Đã cập nhật lại trạng thái: Chưa ăn."
         };

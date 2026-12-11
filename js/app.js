@@ -93,6 +93,18 @@ const App = {
         window.addEventListener("hashchange", () => {
             this.handleRouting();
         });
+
+        window.addEventListener("offline", () => {
+            if (typeof DB !== "undefined" && DB.isCloudReady) {
+                DB.updateCloudStatusBadge(false, "📵 Mất kết nối mạng");
+            }
+        });
+
+        window.addEventListener("online", () => {
+            if (typeof DB !== "undefined" && DB.isCloudReady && DB.lastCloudError !== "resource-exhausted") {
+                DB.updateCloudStatusBadge(true);
+            }
+        });
     },
 
     // Quản lý định tuyến và hiển thị View
@@ -785,10 +797,25 @@ renderAfterMealPeersSection(memberId, dateStr) {
     `;
 },
 
+showMealSyncErrorAlert(message) {
+    const el = document.getElementById("mealRegisterSyncErrorAlert");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.remove("d-none");
+},
+
+clearMealSyncErrorAlert() {
+    const el = document.getElementById("mealRegisterSyncErrorAlert");
+    if (!el) return;
+    el.textContent = "";
+    el.classList.add("d-none");
+},
+
 handleDateChange(newDate) {
     if (!newDate || !/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
     if (newDate === this.activeMealDate) return;
     this.activeMealDate = newDate;
+    this.clearMealSyncErrorAlert();
     this.renderMealRegister(newDate);
 },
 
@@ -805,16 +832,11 @@ async handleConfirmAfterMeal(dateStr, mealId, hasEaten) {
     const member = AuthService.getCurrentMember();
     if (!member) return;
 
-    const res = MealService.confirmAfterMealStatus(member.id, dateStr, mealId, hasEaten);
+    const deferLocal = typeof DB !== "undefined" && DB.isCloudReady;
+    const res = MealService.confirmAfterMealStatus(member.id, dateStr, mealId, hasEaten, { deferLocalSave: deferLocal });
     if (!res.success) {
         this.showToast(res.message, "danger");
         return;
-    }
-
-    if (this.currentView === "meal-register") {
-        this.renderMealRegister(this.activeMealDate || dateStr);
-    } else if (this.currentView === "meal-history") {
-        this.renderMealHistory();
     }
 
     if (!res.changed) {
@@ -822,11 +844,34 @@ async handleConfirmAfterMeal(dateStr, mealId, hasEaten) {
         return;
     }
 
-    const cloudRes = await DB.saveRegistrationItemsToCloud([res.record]);
+    if (!deferLocal) {
+        if (this.currentView === "meal-register") {
+            this.renderMealRegister(this.activeMealDate || dateStr);
+        } else if (this.currentView === "meal-history") {
+            this.renderMealHistory();
+        }
+        this.showToast(res.message, hasEaten ? "success" : "warning");
+        return;
+    }
+
+    const cloudRes = await DB.saveRegistrationItemsToCloud([res.record], { queueOnFailure: false });
     if (cloudRes && cloudRes.synced) {
+        if (res.nextAllRegistrations) {
+            DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, res.nextAllRegistrations);
+        }
+        this.clearMealSyncErrorAlert();
+        if (this.currentView === "meal-register") {
+            this.renderMealRegister(this.activeMealDate || dateStr);
+        } else if (this.currentView === "meal-history") {
+            this.renderMealHistory();
+        }
         this.showToast(res.message, hasEaten ? "success" : "warning");
     } else {
-        this.showToast(`${res.message} (Đã lưu tạm trên máy, đang chờ đồng bộ)`, "warning");
+        const errMsg = cloudRes && cloudRes.reason === "resource-exhausted"
+            ? "❌ Máy chủ Firebase đã hết hạn mức hôm nay! Xác nhận Đã ăn CHƯA được lưu lên hệ thống."
+            : "❌ Mất kết nối mạng hoặc không gửi được lên máy chủ! Xác nhận Đã ăn CHƯA được lưu. Vui lòng bật mạng ổn định và bấm lại.";
+        this.showMealSyncErrorAlert(errMsg);
+        this.showToast(errMsg, "danger");
     }
 },
 
@@ -874,23 +919,40 @@ async saveMealRegistration() {
 
     const saveBtn = document.getElementById("mealRegisterSaveBtn");
     const originalBtnHtml = saveBtn ? saveBtn.innerHTML : "";
+    const deferLocal = typeof DB !== "undefined" && DB.isCloudReady;
 
-    // 1. Lưu cục bộ và cập nhật giao diện ngay lập tức (0ms) để người dùng thấy phản hồi tức thì
-    const localRes = MealService.prepareAndSaveLocalRegistrations(member.id, dateStr, selections);
+    // 1. Kiểm tra hợp lệ và chuẩn bị dữ liệu thay đổi (nếu có Cloud thì CHƯA lưu cục bộ trước khi Cloud xác nhận)
+    const localRes = MealService.prepareAndSaveLocalRegistrations(member.id, dateStr, selections, {
+        deferLocalSave: deferLocal
+    });
     if (!localRes.success && localRes.changedItems.length === 0) {
         this.showToast(localRes.errors.join("<br>"), "danger");
         this.renderMealRegister(dateStr);
         return;
     }
 
-    this.renderMealRegister(dateStr);
-
-    if (localRes.errors.length > 0) {
-        this.showToast(localRes.errors.join("<br>"), "warning");
+    if (!deferLocal) {
+        this.renderMealRegister(dateStr);
+        if (localRes.errors.length > 0) {
+            this.showToast(localRes.errors.join("<br>"), "warning");
+        }
+        if (localRes.changedItems.length === 0 && localRes.errors.length === 0) {
+            const msg = isSundayDateString(dateStr)
+                ? "✅ Đã giữ nguyên trạng thái đăng ký hiện tại (trưa Chủ Nhật mặc định Không ăn)!"
+                : "✅ Đã xác nhận trạng thái ăn cơm (Mặc định đúng giờ)!";
+            this.showToast(msg, "success");
+        } else if (localRes.changedItems.length > 0) {
+            this.showToast(`✅ Đã lưu đăng ký (${localRes.changedItems.length} bữa ăn)!`, "success");
+        }
+        return;
     }
 
     if (localRes.changedItems.length === 0) {
-        if (localRes.errors.length === 0) {
+        this.clearMealSyncErrorAlert();
+        this.renderMealRegister(dateStr);
+        if (localRes.errors.length > 0) {
+            this.showToast(localRes.errors.join("<br>"), "warning");
+        } else {
             const msg = isSundayDateString(dateStr)
                 ? "✅ Đã giữ nguyên trạng thái đăng ký hiện tại (trưa Chủ Nhật mặc định Không ăn)!"
                 : "✅ Đã xác nhận trạng thái ăn cơm (Mặc định đúng giờ)!";
@@ -899,27 +961,33 @@ async saveMealRegistration() {
         return;
     }
 
-    // 2. Đẩy đích danh các bữa vừa thay đổi lên Firebase
+    // 2. Bắt buộc gửi lên Firebase thành công trước khi xác nhận trên giao diện
     if (saveBtn) {
         saveBtn.disabled = true;
-        saveBtn.innerHTML = "⏳ Đang đồng bộ lên hệ thống...";
+        saveBtn.innerHTML = "⏳ Đang gửi lên hệ thống...";
     }
 
     try {
-        const cloudRes = await DB.saveRegistrationItemsToCloud(localRes.changedItems);
+        const cloudRes = await DB.saveRegistrationItemsToCloud(localRes.changedItems, { queueOnFailure: false });
 
         if (cloudRes.synced) {
+            if (localRes.nextAllRegistrations) {
+                DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, localRes.nextAllRegistrations);
+            }
+            this.clearMealSyncErrorAlert();
+            this.renderMealRegister(dateStr);
+            if (localRes.errors.length > 0) {
+                this.showToast(localRes.errors.join("<br>"), "warning");
+            }
             this.showToast(`✅ Đã lưu và đồng bộ lên hệ thống (${localRes.changedItems.length} bữa ăn)!`, "success");
         } else if (cloudRes.reason === "resource-exhausted") {
-            this.showToast(
-                `⚠️ Máy chủ Firebase đã hết hạn mức miễn phí hôm nay (Quota exceeded)! Dữ liệu tạm lưu trên máy, hệ thống chung chỉ cập nhật khi hạn mức được làm mới (15:00 giờ VN) hoặc nâng cấp gói Firebase.`,
-                "danger"
-            );
+            const errMsg = "❌ Máy chủ Firebase đã hết hạn mức miễn phí hôm nay! Đăng ký CHƯA được lưu lên hệ thống chung.";
+            this.showMealSyncErrorAlert(errMsg);
+            this.showToast(errMsg, "danger");
         } else {
-            this.showToast(
-                `⚠️ Đã lưu tạm trên máy, nhưng CHƯA đẩy lên được hệ thống chung! Vui lòng kiểm tra mạng và bấm Lưu lại.`,
-                "warning"
-            );
+            const errMsg = "❌ Mất kết nối mạng hoặc không gửi được lên máy chủ! Trạng thái bạn vừa chọn CHƯA ĐƯỢC LƯU. Vui lòng bật 4G/Wi-Fi ổn định và bấm «💾 XÁC NHẬN ĐĂNG KÝ» lại trước giờ khóa!";
+            this.showMealSyncErrorAlert(errMsg);
+            this.showToast(errMsg, "danger");
         }
     } finally {
         if (saveBtn) {
