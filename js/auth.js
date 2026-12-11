@@ -203,6 +203,15 @@ const AuthService = {
         return role === CONFIG.ROLES.MEMBER || role === CONFIG.ROLES.PRIEST;
     },
 
+    // Kiểm tra có phải thành viên vai trò Dự tu không (Cha/Thầy và Admin trả về false)
+    isDuTuMember() {
+        const user = this.getCurrentUser();
+        if (!user || this.isAdmin()) return false;
+        const member = this.getCurrentMember();
+        const role = normalizeMemberRole((member && member.role) || user.role);
+        return role === CONFIG.ROLES.MEMBER;
+    },
+
     // Kiểm tra độ mạnh mật khẩu (Tương đương cấu hình Identity trong C#)
     validatePassword(password) {
         if (!password || password.length < 8) {

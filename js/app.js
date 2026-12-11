@@ -8,6 +8,11 @@ const App = {
     activeAdminDate: null,
     activeAdminReminderDate: null,
     activeAdminReminderMealType: 1,
+    activeMemberStatsDate: null,
+    memberStatsFilterMeal: "all",
+    memberStatsFilterRole: "all",
+    memberStatsFilterStatus: "eating",
+    memberStatsSearchQuery: "",
     countdownInterval: null,
     notifiedMeals: new Set(),
     activePublicStatsDate: null,
@@ -32,6 +37,7 @@ const App = {
         this.activeMealDate = TimeSimulator.getTodayString();
         this.activeAdminDate = TimeSimulator.getTodayString();
         this.activeAdminReminderDate = TimeSimulator.getTodayString();
+        this.activeMemberStatsDate = TimeSimulator.getTodayString();
         this.activePublicStatsDate = TimeSimulator.getTodayString();
 
         // Đăng ký sự kiện
@@ -113,6 +119,11 @@ const App = {
                 window.location.hash = "#meal-register";
                 return;
             }
+            if (hash === "member-stats" && !AuthService.isDuTuMember()) {
+                this.showToast("Trang thống kê chi tiết chỉ dành cho thành viên vai trò Dự tu!", "warning");
+                window.location.hash = "#meal-register";
+                return;
+            }
             if (!hash || hash === "login") {
                 this.showView("meal-register");
                 return;
@@ -166,6 +177,13 @@ const App = {
                 break;
             case "meal-history":
                 this.renderMealHistory();
+                break;
+            case "member-stats":
+                if (!AuthService.isDuTuMember() && !AuthService.isAdmin()) {
+                    this.showView("meal-register");
+                    return;
+                }
+                this.renderMemberStats(this.activeMemberStatsDate);
                 break;
             case "admin-meals":
                 this.renderAdminMeals(this.activeAdminDate);
@@ -231,6 +249,13 @@ const App = {
         let navLinksHtml = "";
 
         if (AuthService.isMember()) {
+            const memberStatsNav = AuthService.isDuTuMember()
+                ? `<li class="nav-item">
+                    <a class="nav-link ${this.currentView === "member-stats" ? "active" : ""}" href="#member-stats">
+                        📈 Thống kê chi tiết
+                    </a>
+                </li>`
+                : "";
             navLinksHtml = `
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "meal-register" ? "active" : ""}" href="#meal-register">
@@ -242,6 +267,7 @@ const App = {
                         📜 Lịch sử của tôi
                     </a>
                 </li>
+                ${memberStatsNav}
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "public-stats" ? "active" : ""}" href="#public-stats">
                         📊 Thống kê chung
@@ -1247,10 +1273,9 @@ buildRoleStatsTableHtml(stats, totalRowLabel, totalRowClass = "table-light") {
     return { html, totalDayEating, totalRoleMembers };
 },
 
-renderAdminStats(dateStr) {
-    const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
-    this.activeAdminDate = targetDate;
-    document.getElementById("adminStatsDate").value = targetDate;
+renderFullStatsDashboard({ targetDate, dateInputId, priestTbodyId, priestBadgeId, memberTbodyId, memberBadgeId, renderDetailFn }) {
+    const dateInput = document.getElementById(dateInputId);
+    if (dateInput) dateInput.value = targetDate;
 
     if (typeof DB !== "undefined" && DB.isCloudReady) {
         DB.ensureDateRegistrationsLoaded(targetDate);
@@ -1259,8 +1284,8 @@ renderAdminStats(dateStr) {
     const { priestStats, memberStats } = AdminService.getRoleStatisticsBundle(targetDate);
 
     // 1. Bảng thống kê riêng cho vai trò CHA/THẦY (Phía trên)
-    const priestTbody = document.getElementById("adminPriestStatsTableBody");
-    const priestBadge = document.getElementById("adminPriestTotalBadge");
+    const priestTbody = document.getElementById(priestTbodyId);
+    const priestBadge = document.getElementById(priestBadgeId);
     if (priestTbody) {
         const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA/THẦY)");
         priestTbody.innerHTML = resPriest.html;
@@ -1270,8 +1295,8 @@ renderAdminStats(dateStr) {
     }
 
     // 2. Bảng thống kê riêng cho vai trò DỰ TU (Phía dưới)
-    const memberTbody = document.getElementById("adminStatsTableBody");
-    const memberBadge = document.getElementById("adminMemberTotalBadge");
+    const memberTbody = document.getElementById(memberTbodyId);
+    const memberBadge = document.getElementById(memberBadgeId);
     if (memberTbody) {
         const resMember = this.buildRoleStatsTableHtml(memberStats, "⭐️ TỔNG CỘNG (DỰ TU)");
         memberTbody.innerHTML = resMember.html;
@@ -1280,13 +1305,43 @@ renderAdminStats(dateStr) {
         }
     }
 
-    // 3. Render bảng chi tiết danh sách thành viên đăng ký cơm cho Admin
+    // 3. Render bảng chi tiết danh sách thành viên đăng ký cơm
     this.prepareStatsMembersData(targetDate);
-    this.renderAdminStatsMembersTable();
+    if (typeof renderDetailFn === "function") {
+        renderDetailFn();
+    }
 },
 
-handleExportStatsCsv() {
-    const targetDate = document.getElementById("adminStatsDate")?.value || this.activeAdminDate || TimeSimulator.getTodayString();
+renderAdminStats(dateStr) {
+    const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
+    this.activeAdminDate = targetDate;
+    this.renderFullStatsDashboard({
+        targetDate,
+        dateInputId: "adminStatsDate",
+        priestTbodyId: "adminPriestStatsTableBody",
+        priestBadgeId: "adminPriestTotalBadge",
+        memberTbodyId: "adminStatsTableBody",
+        memberBadgeId: "adminMemberTotalBadge",
+        renderDetailFn: () => this.renderAdminStatsMembersTable()
+    });
+},
+
+renderMemberStats(dateStr) {
+    const targetDate = dateStr || this.activeMemberStatsDate || TimeSimulator.getTodayString();
+    this.activeMemberStatsDate = targetDate;
+    this.renderFullStatsDashboard({
+        targetDate,
+        dateInputId: "memberStatsDate",
+        priestTbodyId: "memberStatsPriestTableBody",
+        priestBadgeId: "memberStatsPriestTotalBadge",
+        memberTbodyId: "memberStatsTableBody",
+        memberBadgeId: "memberStatsMemberTotalBadge",
+        renderDetailFn: () => this.renderMemberStatsMembersTable()
+    });
+},
+
+handleExportStatsCsv(dateStr) {
+    const targetDate = dateStr || document.getElementById("adminStatsDate")?.value || this.activeAdminDate || TimeSimulator.getTodayString();
     AdminService.exportStatisticsCsv(targetDate);
     this.showToast(`Đã xuất và tải về file Excel thống kê suất ăn ngày ${targetDate}!`, "success");
 },
@@ -1460,17 +1515,18 @@ prepareStatsMembersData(targetDate) {
     this.publicStatsAllMembers = list;
 },
 
+setActiveFilterButton(groupId, btnEl) {
+    if (!btnEl) return;
+    const group = document.getElementById(groupId);
+    if (group) {
+        group.querySelectorAll(".btn").forEach(b => b.classList.remove("active"));
+        btnEl.classList.add("active");
+    }
+},
+
 filterAdminStatsMembersByMeal(mealType, btnEl) {
     this.publicStatsFilterMeal = mealType;
-
-    if (btnEl) {
-        const group = document.getElementById("adminDetailMealFilterGroup");
-        if (group) {
-            group.querySelectorAll(".btn").forEach(b => b.classList.remove("active"));
-            btnEl.classList.add("active");
-        }
-    }
-
+    this.setActiveFilterButton("adminDetailMealFilterGroup", btnEl);
     this.renderAdminStatsMembersTable();
 },
 
@@ -1485,6 +1541,25 @@ filterAdminStatsMembersList() {
     if (searchEl) this.publicStatsSearchQuery = searchEl.value.trim();
 
     this.renderAdminStatsMembersTable();
+},
+
+filterMemberStatsMembersByMeal(mealType, btnEl) {
+    this.memberStatsFilterMeal = mealType;
+    this.setActiveFilterButton("memberStatsDetailMealFilterGroup", btnEl);
+    this.renderMemberStatsMembersTable();
+},
+
+filterMemberStatsMembersList() {
+    const roleEl = document.getElementById("memberStatsDetailRoleFilter");
+    if (roleEl) this.memberStatsFilterRole = roleEl.value;
+
+    const statusEl = document.getElementById("memberStatsDetailStatusFilter");
+    if (statusEl) this.memberStatsFilterStatus = statusEl.value;
+
+    const searchEl = document.getElementById("memberStatsDetailMemberSearch");
+    if (searchEl) this.memberStatsSearchQuery = searchEl.value.trim();
+
+    this.renderMemberStatsMembersTable();
 },
 
 renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQuery, countBadgeId, tbodyId, allowAdminAfterMealAction = false }) {
@@ -1603,6 +1678,18 @@ renderAdminStatsMembersTable() {
         countBadgeId: "adminDetailMemberListCount",
         tbodyId: "adminDetailMembersTableBody",
         allowAdminAfterMealAction: AuthService.isAdmin()
+    });
+},
+
+renderMemberStatsMembersTable() {
+    this.renderFilteredDetailMembersTable({
+        mealFilter: this.memberStatsFilterMeal,
+        roleFilter: this.memberStatsFilterRole,
+        statusFilter: this.memberStatsFilterStatus,
+        searchQuery: this.memberStatsSearchQuery,
+        countBadgeId: "memberStatsDetailMemberListCount",
+        tbodyId: "memberStatsDetailMembersTableBody",
+        allowAdminAfterMealAction: false
     });
 },
 
