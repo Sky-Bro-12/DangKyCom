@@ -15,6 +15,9 @@ const App = {
     memberStatsSearchQuery: "",
     countdownInterval: null,
     notifiedMeals: new Set(),
+    notifiedEarlyMeals: new Set(),
+    isEarlyMealBannerInitialized: false,
+    isEarlyMealBannerMinimized: false,
     activePublicStatsDate: null,
     publicStatsFilterMeal: "all",
     publicStatsFilterRole: "all",
@@ -48,27 +51,36 @@ const App = {
 
         // Khởi chạy đồng hồ đếm ngược thời gian thực và nhắc nhở
         this.startCountdownTimer();
+
+        // Hiển thị thông báo đẩy bên ngoài màn hình nếu có người đăng ký Ăn sớm
+        this.renderEarlyMealPushNotifications();
     },
 
     bindEvents() {
         // Lắng nghe thay đổi xác thực
         window.addEventListener("meal_auth_changed", () => {
             this.handleRouting();
+            this.renderEarlyMealPushNotifications();
         });
 
         // Lắng nghe thay đổi giờ hệ thống
         window.addEventListener("meal_time_changed", () => {
             this.refreshCurrentView();
+            this.renderEarlyMealPushNotifications();
         });
 
         // Lắng nghe cập nhật đăng ký
         window.addEventListener("meal_registrations_updated", () => {
             this.refreshCurrentView();
+            this.renderEarlyMealPushNotifications();
         });
 
         // Lắng nghe dữ liệu đồng bộ từ Google Cloud Firestore (cập nhật thông minh tránh gián đoạn thao tác)
         window.addEventListener("cloud-data-updated", (e) => {
             const col = e && e.detail ? e.detail.collection : null;
+            if (col === "registrations" || col === "members") {
+                this.renderEarlyMealPushNotifications();
+            }
             if (col === "members" && AuthService.isMember()) {
                 this.refreshCurrentView();
                 return;
@@ -550,7 +562,12 @@ const App = {
             const isExpired = check.isExpired;
             const isDisabled = isExpired || isAccountLocked;
             const isAfterMealSelected = Number(effectiveStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+            const isEarlyMealSelected = isPriestMember && Number(effectiveStatus) === CONFIG.MEAL_STATUS.EARLY_MEAL.id;
             const isAfterMealSaved = Boolean(currentReg && Number(currentReg.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
+            const savedAfterNote = (isAfterMealSaved && currentReg && currentReg.lateReason) ? currentReg.lateReason : "";
+            const savedEarlyNote = (currentReg && Number(currentReg.status) === CONFIG.MEAL_STATUS.EARLY_MEAL.id && currentReg.lateReason)
+                ? currentReg.lateReason
+                : "";
             const afterMealConfirmed = isAfterMealSaved ? Boolean(currentReg.afterMealConfirmed) : false;
             const afterMealTimeText = (isAfterMealSaved && afterMealConfirmed && currentReg.afterMealConfirmedAt)
                 ? TimeSimulator.formatDateTimeDisplay(currentReg.afterMealConfirmedAt)
@@ -598,6 +615,16 @@ const App = {
                                     ? `Mặc định là <strong>Chưa ăn</strong>. Chỉ được phép đánh <strong>Đã ăn</strong> sau <strong>${meal.mealTime}</strong>.`
                                     : 'Mặc định là <strong>Chưa ăn</strong>. Khi ăn rồi, bấm chọn <strong>Đã ăn</strong>.')}
                         </div>
+                        <div class="mt-2">
+                            <label class="form-label small fw-bold text-dark mb-1" for="afterMealTimeNote_${meal.id}">
+                                ⏰ Ghi chú thời gian ăn sau (không bắt buộc):
+                            </label>
+                            <input type="text" class="form-control form-control-sm"
+                                id="afterMealTimeNote_${meal.id}"
+                                value="${this.escapeHtml(savedAfterNote)}"
+                                placeholder="Ví dụ: 12:15, 18:30, về trễ..."
+                                ${isDisabled ? "disabled" : ""}>
+                        </div>
                     </div>
                 `;
                 })()
@@ -624,9 +651,45 @@ const App = {
                                 ? 'Mặc định khi báo ăn sau là <strong>Chưa ăn</strong>. Khi ăn rồi, bạn vào chọn <strong>Đã ăn</strong>.'
                                 : `Mặc định là <strong>Chưa ăn</strong>. Chỉ được phép đánh <strong>Đã ăn</strong> sau <strong>${meal.mealTime}</strong> (giờ ăn đúng giờ).`}
                         </div>
+                        <div class="mt-2">
+                            <label class="form-label small fw-bold text-dark mb-1" for="afterMealTimeNote_${meal.id}">
+                                ⏰ Ghi chú thời gian ăn sau (không bắt buộc):
+                            </label>
+                            <input type="text" class="form-control form-control-sm"
+                                id="afterMealTimeNote_${meal.id}"
+                                value="${this.escapeHtml(savedAfterNote)}"
+                                placeholder="Ví dụ: 12:15, 18:30, về trễ..."
+                                ${isDisabled ? "disabled" : ""}>
+                        </div>
                     </div>
                 `;
                 })();
+
+            const earlyMealOptionHtml = isPriestMember ? `
+                            <div class="form-check p-0">
+                                <label class="meal-radio-label ${isDisabled ? "disabled" : ""}">
+                                    <input class="form-check-input me-2" type="radio"
+                                           name="meal_${meal.id}" value="${CONFIG.MEAL_STATUS.EARLY_MEAL.id}"
+                                           ${isEarlyMealSelected ? "checked" : ""}
+                                           ${isDisabled ? "disabled" : ""}
+                                           onchange="App.handleMealStatusRadioChange(${meal.id})">
+                                    <span>⚡ Ăn sớm</span>
+                                </label>
+                            </div>
+            ` : "";
+
+            const earlyMealNoteHtml = isPriestMember ? `
+                    <div id="earlyMealNoteBox_${meal.id}" class="mt-3 p-2 rounded border border-info bg-info bg-opacity-10 ${isEarlyMealSelected ? "" : "d-none"}">
+                        <label class="form-label small fw-bold text-dark mb-1" for="earlyMealTimeNote_${meal.id}">
+                            ⏰ Ghi chú thời gian ăn sớm (không bắt buộc):
+                        </label>
+                        <input type="text" class="form-control form-control-sm"
+                            id="earlyMealTimeNote_${meal.id}"
+                            value="${this.escapeHtml(savedEarlyNote)}"
+                            placeholder="Ví dụ: 06:00, 10:15, ăn sớm 30 phút..."
+                            ${isDisabled ? "disabled" : ""}>
+                    </div>
+            ` : "";
 
             const cardHtml = `
                 <div class="col-md-4 mb-3">
@@ -658,6 +721,8 @@ const App = {
                                 </label>
                             </div>
 
+                            ${earlyMealOptionHtml}
+
                             <div class="form-check p-0">
                                 <label class="meal-radio-label ${isDisabled ? "disabled" : ""}">
                                     <input class="form-check-input me-2" type="radio" 
@@ -680,6 +745,7 @@ const App = {
                                 </label>
                             </div>
 
+                            ${earlyMealNoteHtml}
                             ${afterMealConfirmHtml}
                         </div>
                     </div>
@@ -698,7 +764,7 @@ this.updateLiveCountdowns();
 buildMealRegisterSyncSignature(memberId, dateStr) {
     const ownRegs = MealService.getMemberRegistrationsForDate(memberId, dateStr);
     const ownSig = ownRegs
-        .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}`)
+        .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}:${r.lateReason || ""}`)
         .sort()
         .join("|");
 
@@ -834,12 +900,18 @@ handleDateChange(newDate) {
 },
 
 handleMealStatusRadioChange(mealId) {
-    const confirmBox = document.getElementById(`afterMealConfirmBox_${mealId}`);
-    if (!confirmBox) return;
-
     const checkedRadio = document.querySelector(`input[name="meal_${mealId}"]:checked`);
-    const isAfterMeal = checkedRadio && Number(checkedRadio.value) === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
-    confirmBox.classList.toggle("d-none", !isAfterMeal);
+    const selectedVal = checkedRadio ? Number(checkedRadio.value) : null;
+
+    const confirmBox = document.getElementById(`afterMealConfirmBox_${mealId}`);
+    if (confirmBox) {
+        confirmBox.classList.toggle("d-none", selectedVal !== CONFIG.MEAL_STATUS.AFTER_MEAL.id);
+    }
+
+    const earlyBox = document.getElementById(`earlyMealNoteBox_${mealId}`);
+    if (earlyBox) {
+        earlyBox.classList.toggle("d-none", selectedVal !== CONFIG.MEAL_STATUS.EARLY_MEAL.id);
+    }
 },
 
 async handleConfirmAfterMeal(dateStr, mealId, hasEaten) {
@@ -915,6 +987,7 @@ async saveMealRegistration() {
         const checkedRadio = document.querySelector(`input[name="meal_${meal.id}"]:checked:not(:disabled)`);
         const nextStatus = checkedRadio ? Number(checkedRadio.value) : null;
         let afterMealConfirmed;
+        let timeNote;
         if (nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
             const existing = existingRegs.find(r => Number(r.mealType) === Number(meal.id) && Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
             if (existing) {
@@ -923,11 +996,21 @@ async saveMealRegistration() {
                 const confirmRadio = document.querySelector(`input[name="after_meal_confirm_${meal.id}"]:checked`);
                 afterMealConfirmed = confirmRadio ? confirmRadio.value === "true" : false;
             }
+            const afterInput = document.getElementById(`afterMealTimeNote_${meal.id}`);
+            if (afterInput) {
+                timeNote = afterInput.value.trim();
+            }
+        } else if (nextStatus === CONFIG.MEAL_STATUS.EARLY_MEAL.id) {
+            const earlyInput = document.getElementById(`earlyMealTimeNote_${meal.id}`);
+            if (earlyInput) {
+                timeNote = earlyInput.value.trim();
+            }
         }
         return {
             mealType: meal.id,
             status: nextStatus,
-            afterMealConfirmed
+            afterMealConfirmed,
+            timeNote
         };
     });
 
@@ -957,6 +1040,7 @@ async saveMealRegistration() {
                 : "✅ Đã xác nhận trạng thái ăn cơm (Mặc định đúng giờ)!";
             this.showToast(msg, "success");
         } else if (localRes.changedItems.length > 0) {
+            this.renderEarlyMealPushNotifications();
             this.showToast(`✅ Đã lưu đăng ký (${localRes.changedItems.length} bữa ăn)!`, "success");
         }
         return;
@@ -992,6 +1076,7 @@ async saveMealRegistration() {
             }
             this.clearMealSyncErrorAlert();
             this.renderMealRegister(dateStr);
+            this.renderEarlyMealPushNotifications();
             if (localRes.errors.length > 0) {
                 this.showToast(localRes.errors.join("<br>"), "warning");
             }
@@ -1322,6 +1407,7 @@ async handleCleanupOldHistory(btnEl) {
 // ==========================================
 buildRoleStatsTableHtml(stats, totalRowLabel, totalRowClass = "table-light") {
     const totalOnTime = stats.reduce((sum, s) => sum + s.onTimeCount, 0);
+    const totalEarlyMeal = stats.reduce((sum, s) => sum + (s.earlyMealCount || 0), 0);
     const totalAfterMeal = stats.reduce((sum, s) => sum + s.afterMealCount, 0);
     const totalNoMeal = stats.reduce((sum, s) => sum + s.noMealCount, 0);
     const totalDayEating = stats.reduce((sum, s) => sum + s.totalEatingCount, 0);
@@ -1335,6 +1421,7 @@ buildRoleStatsTableHtml(stats, totalRowLabel, totalRowClass = "table-light") {
             </td>
             <td class="fw-bold">${s.mealInfo.mealTime}</td>
             <td class="text-success fw-bold fs-6">${s.onTimeCount}</td>
+            <td class="text-info fw-bold fs-6">${s.earlyMealCount || 0}</td>
             <td class="text-warning fw-bold fs-6">${s.afterMealCount}</td>
             <td class="text-secondary">${s.noMealCount}</td>
             <td class="table-primary text-primary fw-bold fs-5">${s.totalEatingCount}</td>
@@ -1347,6 +1434,7 @@ buildRoleStatsTableHtml(stats, totalRowLabel, totalRowClass = "table-light") {
             <td class="text-start text-success fs-6">${totalRowLabel}</td>
             <td>-</td>
             <td class="text-success fs-6">${totalOnTime}</td>
+            <td class="text-info fs-6">${totalEarlyMeal}</td>
             <td class="text-warning fs-6">${totalAfterMeal}</td>
             <td class="text-secondary">${totalNoMeal}</td>
             <td class="table-success text-success fw-bold fs-4">${totalDayEating}</td>
@@ -1662,7 +1750,11 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
     }
 
     if (statusFilter === "eating") {
-        items = items.filter(i => i.status === CONFIG.MEAL_STATUS.ON_TIME.id || i.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
+        items = items.filter(i =>
+            i.status === CONFIG.MEAL_STATUS.ON_TIME.id ||
+            i.status === CONFIG.MEAL_STATUS.EARLY_MEAL.id ||
+            i.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id
+        );
     } else if (statusFilter !== "all") {
         const statusId = parseInt(statusFilter, 10);
         items = items.filter(i => i.status === statusId);
@@ -1718,6 +1810,8 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
                    </div>`
                 : "";
             statusBadge = `<span class="badge bg-warning text-dark">⏳ Ăn sau</span>${eatenBadge}${adminBtn}`;
+        } else if (item.status === CONFIG.MEAL_STATUS.EARLY_MEAL.id) {
+            statusBadge = '<span class="badge bg-info text-dark">⚡ Ăn sớm</span>';
         } else if (item.status === CONFIG.MEAL_STATUS.NO_MEAL.id) {
             statusBadge = '<span class="badge bg-secondary">❌ Không ăn</span>';
         } else {
@@ -1731,7 +1825,9 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
             : "";
         const safeLateReason = item.lateReason ? this.escapeHtml(item.lateReason) : "";
         let noteText = '<span class="text-muted">-</span>';
-        if (safeLateReason && eatenTimeText) {
+        if (safeLateReason && item.status === CONFIG.MEAL_STATUS.EARLY_MEAL.id) {
+            noteText = `<span class="text-info-emphasis fw-bold">Ăn sớm lúc: ${safeLateReason}</span>`;
+        } else if (safeLateReason && eatenTimeText) {
             noteText = `<span class="text-danger fw-bold">Ăn lúc: ${safeLateReason}</span><br>${eatenTimeText}`;
         } else if (safeLateReason) {
             noteText = `<span class="text-danger fw-bold">Ăn lúc: ${safeLateReason}</span>`;
@@ -2966,6 +3062,132 @@ handleCreateAccount() {
     } else {
         this.showToast(result.message, "danger");
     }
+},
+
+getActiveEarlyMealNotifications() {
+    if (typeof DB === "undefined") return [];
+    const todayStr = TimeSimulator.getTodayString();
+    const activeMembers = DB.getMembers().filter(m => m.isActive);
+    const regs = DB.getRegistrations().filter(r =>
+        r.mealDate &&
+        r.mealDate >= todayStr &&
+        Number(r.status) === CONFIG.MEAL_STATUS.EARLY_MEAL.id
+    );
+
+    const items = [];
+    regs.forEach(reg => {
+        const member = activeMembers.find(m => Number(m.id) === Number(reg.memberId));
+        if (!member) return;
+        const mealInfo = getMealTypeInfo(Number(reg.mealType));
+        const timeNote = reg.lateReason ? String(reg.lateReason).trim() : "";
+        const dateParts = String(reg.mealDate).split("-");
+        const dateDisplay = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}` : reg.mealDate;
+        items.push({
+            key: `${reg.mealDate}_${member.id}_${mealInfo.id}_${timeNote}`,
+            memberId: member.id,
+            memberName: member.fullName,
+            roleInfo: getRoleInfo(member.role),
+            mealDate: reg.mealDate,
+            isToday: reg.mealDate === todayStr,
+            dateDisplay,
+            mealType: mealInfo.id,
+            mealName: mealInfo.name,
+            timeNote
+        });
+    });
+
+    items.sort((a, b) => {
+        if (a.mealDate !== b.mealDate) return a.mealDate.localeCompare(b.mealDate);
+        if (a.mealType !== b.mealType) return a.mealType - b.mealType;
+        return a.memberName.localeCompare(b.memberName, "vi");
+    });
+
+    return items;
+},
+
+toggleEarlyMealBanner(minimized) {
+    this.isEarlyMealBannerMinimized = Boolean(minimized);
+    this.renderEarlyMealPushNotifications();
+},
+
+renderEarlyMealPushNotifications() {
+    const container = document.getElementById("earlyMealPushContainer");
+    const items = this.getActiveEarlyMealNotifications();
+
+    const currentKeys = new Set(items.map(i => i.key));
+    if (this.isEarlyMealBannerInitialized) {
+        const newlyAdded = items.filter(i => !this.notifiedEarlyMeals.has(i.key));
+        if (newlyAdded.length > 0) {
+            this.isEarlyMealBannerMinimized = false;
+            newlyAdded.forEach(item => {
+                if (typeof NotificationService !== "undefined" && NotificationService.getPermission() === "granted") {
+                    const timePart = item.timeNote ? ` - Thời gian muốn ăn: ${item.timeNote}` : "";
+                    const datePart = item.isToday ? "hôm nay" : `ngày ${item.dateDisplay}`;
+                    NotificationService.showBrowserNotification(
+                        `⚡ Đăng ký Ăn sớm (${item.mealName} ${datePart})`,
+                        `${item.memberName}${timePart}`,
+                        { tag: `early_meal_${item.mealDate}_${item.memberId}_${item.mealType}` }
+                    );
+                }
+            });
+        }
+    }
+    this.isEarlyMealBannerInitialized = true;
+    this.notifiedEarlyMeals = currentKeys;
+
+    if (!container) return;
+
+    if (items.length === 0) {
+        container.classList.add("d-none");
+        container.innerHTML = "";
+        return;
+    }
+
+    container.classList.remove("d-none");
+
+    if (this.isEarlyMealBannerMinimized) {
+        container.innerHTML = `
+            <div class="d-flex justify-content-end">
+                <button type="button" class="btn btn-info text-dark fw-bold shadow-lg border border-2 border-white rounded-pill px-3 py-2"
+                    onclick="App.toggleEarlyMealBanner(false)">
+                    ⚡ Thông báo Ăn sớm (${items.length})
+                </button>
+            </div>
+        `;
+        return;
+    }
+
+    const listHtml = items.map(item => {
+        const mealIcon = item.mealType === 0 ? "🌅" : (item.mealType === 1 ? "☀️" : "🌇");
+        const dateTag = item.isToday ? "Hôm nay" : item.dateDisplay;
+        const noteHtml = item.timeNote
+            ? `<div class="small text-primary-emphasis fw-semibold mt-1">⏰ Thời gian muốn ăn: ${this.escapeHtml(item.timeNote)}</div>`
+            : "";
+        return `
+            <div class="p-2 mb-2 rounded border border-info-subtle bg-info bg-opacity-10">
+                <div class="d-flex justify-content-between align-items-start gap-2">
+                    <div class="fw-bold text-dark">${this.escapeHtml(item.memberName)}</div>
+                    <span class="badge bg-light text-dark border text-nowrap">${mealIcon} ${this.escapeHtml(item.mealName)} • ${dateTag}</span>
+                </div>
+                ${noteHtml}
+            </div>
+        `;
+    }).join("");
+
+    container.innerHTML = `
+        <div class="card border-info border-2 shadow-lg bg-white">
+            <div class="card-header bg-info text-dark fw-bold d-flex justify-content-between align-items-center py-2 px-3">
+                <span>⚡ THÔNG BÁO ĐĂNG KÝ ĂN SỚM (${items.length})</span>
+                <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2 fw-semibold"
+                    onclick="App.toggleEarlyMealBanner(true)" title="Thu gọn thông báo">
+                    Thu gọn
+                </button>
+            </div>
+            <div class="card-body p-2 pb-1" style="max-height: 280px; overflow-y: auto;">
+                ${listHtml}
+            </div>
+        </div>
+    `;
 },
 
 // ==========================================

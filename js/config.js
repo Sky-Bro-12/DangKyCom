@@ -79,6 +79,12 @@ const CONFIG = {
             name: "Ăn sau",
             badgeClass: "bg-warning text-dark"
         },
+        EARLY_MEAL: {
+            id: 4,
+            key: "EarlyMeal",
+            name: "Ăn sớm",
+            badgeClass: "bg-info text-dark"
+        },
         NOT_REGISTERED: {
             id: 3,
             key: "NotRegistered",

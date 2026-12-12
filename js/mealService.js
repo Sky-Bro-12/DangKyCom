@@ -243,11 +243,21 @@ const MealService = {
 
             const selfMemberName = targetMember ? targetMember.fullName : "Thành viên";
             const nextStatus = Number(selection.status);
+            if (nextStatus === CONFIG.MEAL_STATUS.EARLY_MEAL.id && normalizeMemberRole(targetMember.role) !== CONFIG.ROLES.PRIEST) {
+                errors.push("Chỉ thành viên vai trò Cha/Thầy mới được chọn Ăn sớm!");
+                return;
+            }
             const canConfirmEaten = nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id &&
                 this.canConfirmAfterMeal(dateStr, selection.mealType).allowed;
             const nextAfterMealConfirmed = canConfirmEaten
                 ? Boolean(selection.afterMealConfirmed)
                 : false;
+            const supportsTimeNote = nextStatus === CONFIG.MEAL_STATUS.EARLY_MEAL.id ||
+                nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+            const hasExplicitTimeNote = selection.timeNote !== undefined;
+            const normalizedTimeNote = supportsTimeNote && hasExplicitTimeNote
+                ? (String(selection.timeNote || "").trim() || null)
+                : null;
 
             const defaultStatusId = getDefaultMealStatusId(dateStr, selection.mealType, targetMember);
             if (existingIndex >= 0) {
@@ -256,6 +266,10 @@ const MealService = {
                 const prevAfterMealConfirmed = prevStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id
                     ? Boolean(existing.afterMealConfirmed)
                     : false;
+                const prevTimeNote = (existing.lateReason ? String(existing.lateReason).trim() : "") || null;
+                const nextTimeNote = supportsTimeNote
+                    ? (hasExplicitTimeNote ? normalizedTimeNote : (prevStatus === nextStatus ? prevTimeNote : null))
+                    : null;
 
                 if (prevStatus !== nextStatus) {
                     existing.memberId = Number(memberId);
@@ -266,15 +280,27 @@ const MealService = {
                     existing.isOverride = false;
                     existing.afterMealConfirmed = nextAfterMealConfirmed;
                     existing.afterMealConfirmedAt = nextAfterMealConfirmed ? nowIso : null;
+                    existing.lateReason = nextTimeNote;
                     changedItems.push(existing);
-                } else if (
-                    nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id &&
-                    selection.afterMealConfirmed !== undefined &&
-                    nextAfterMealConfirmed !== prevAfterMealConfirmed
-                ) {
-                    existing.afterMealConfirmed = nextAfterMealConfirmed;
-                    existing.afterMealConfirmedAt = nextAfterMealConfirmed ? nowIso : null;
-                    changedItems.push(existing);
+                } else {
+                    let updatedSameStatus = false;
+                    if (
+                        nextStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id &&
+                        selection.afterMealConfirmed !== undefined &&
+                        nextAfterMealConfirmed !== prevAfterMealConfirmed
+                    ) {
+                        existing.afterMealConfirmed = nextAfterMealConfirmed;
+                        existing.afterMealConfirmedAt = nextAfterMealConfirmed ? nowIso : null;
+                        updatedSameStatus = true;
+                    }
+                    if (supportsTimeNote && hasExplicitTimeNote && nextTimeNote !== prevTimeNote) {
+                        existing.lateReason = nextTimeNote;
+                        existing.registeredAt = nowIso;
+                        updatedSameStatus = true;
+                    }
+                    if (updatedSameStatus) {
+                        changedItems.push(existing);
+                    }
                 }
             } else if (nextStatus !== defaultStatusId) {
                 // Chỉ tạo bản ghi mới khi khác mặc định để lưu & tải nhanh hơn (ngày thường khác Ăn đúng giờ; riêng trưa Chủ Nhật khác Không ăn)
@@ -292,7 +318,7 @@ const MealService = {
                     isOverride: false,
                     afterMealConfirmed: nextAfterMealConfirmed,
                     afterMealConfirmedAt: nextAfterMealConfirmed ? nowIso : null,
-                    lateReason: null
+                    lateReason: normalizedTimeNote
                 };
                 allRegistrations.push(newRecord);
                 changedItems.push(newRecord);

@@ -284,6 +284,7 @@ const AdminService = {
             const mealRegistrations = registrations.filter(r => Number(r.mealType) === Number(meal.id));
 
             let onTimeCount = 0;
+            let earlyMealCount = 0;
             let afterMealCount = 0;
             let noMealCount = 0;
 
@@ -296,6 +297,8 @@ const AdminService = {
 
                 if (effectiveStatus === CONFIG.MEAL_STATUS.ON_TIME.id) {
                     onTimeCount++;
+                } else if (effectiveStatus === CONFIG.MEAL_STATUS.EARLY_MEAL.id) {
+                    earlyMealCount++;
                 } else if (effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
                     afterMealCount++;
                 } else {
@@ -303,8 +306,8 @@ const AdminService = {
                 }
             });
 
-            // Tổng số người dự kiến ăn = Ăn đúng giờ + Ăn sau
-            const totalEatingCount = onTimeCount + afterMealCount;
+            // Tổng số người dự kiến ăn = Ăn đúng giờ + Ăn sớm + Ăn sau
+            const totalEatingCount = onTimeCount + earlyMealCount + afterMealCount;
 
             return {
                 mealDate: dateStr,
@@ -313,6 +316,7 @@ const AdminService = {
                 role: roleFilter ? normalizeMemberRole(roleFilter) : null,
                 totalMembers,
                 onTimeCount,
+                earlyMealCount,
                 afterMealCount,
                 noMealCount,
                 notRegisteredCount: 0,
@@ -387,21 +391,34 @@ const AdminService = {
             };
 
             const onTimeList = list.filter(m => getEffectiveStatus(m) === CONFIG.MEAL_STATUS.ON_TIME.id);
+            const earlyList = list.filter(m => getEffectiveStatus(m) === CONFIG.MEAL_STATUS.EARLY_MEAL.id);
             const afterList = list.filter(m => getEffectiveStatus(m) === CONFIG.MEAL_STATUS.AFTER_MEAL.id);
             const noList = list.filter(m => getEffectiveStatus(m) === CONFIG.MEAL_STATUS.NO_MEAL.id);
-            const eating = onTimeList.length + afterList.length;
+            const eating = onTimeList.length + earlyList.length + afterList.length;
+
+            const formatWithTime = (m) => {
+                const reg = registrations.find(r => Number(r.memberId) === Number(m.id));
+                const note = reg && reg.lateReason ? ` (${reg.lateReason})` : "";
+                return `${m.fullName}${note}`;
+            };
 
             let sec = `${icon} VAI TRÒ ${roleLabel.toUpperCase()}: ${eating}/${list.length} suất\n`;
             if (isRoleDefaultNoMeal) {
                 sec += `   • ✅ Ăn đúng giờ (${onTimeList.length})${onTimeList.length > 0 ? `: ${onTimeList.map(m => m.fullName).join(", ")}` : ""}\n`;
+                if (earlyList.length > 0) {
+                    sec += `   • ⚡ Ăn sớm (${earlyList.length}): ${earlyList.map(formatWithTime).join(", ")}\n`;
+                }
                 if (afterList.length > 0) {
-                    sec += `   • ⏳ Ăn sau (${afterList.length}): ${afterList.map(m => m.fullName).join(", ")}\n`;
+                    sec += `   • ⏳ Ăn sau (${afterList.length}): ${afterList.map(formatWithTime).join(", ")}\n`;
                 }
                 sec += `   • ❌ Không ăn: ${noList.length} (Mặc định trưa CN)\n`;
             } else {
                 sec += `   • Ăn đúng giờ: ${onTimeList.length} (Mặc định)\n`;
+                if (earlyList.length > 0) {
+                    sec += `   • ⚡ Ăn sớm (${earlyList.length}): ${earlyList.map(formatWithTime).join(", ")}\n`;
+                }
                 if (afterList.length > 0) {
-                    sec += `   • ⏳ Ăn sau (${afterList.length}): ${afterList.map(m => m.fullName).join(", ")}\n`;
+                    sec += `   • ⏳ Ăn sau (${afterList.length}): ${afterList.map(formatWithTime).join(", ")}\n`;
                 }
                 if (noList.length > 0) {
                     sec += `   • ❌ Báo nghỉ (${noList.length}): ${noList.map(m => m.fullName).join(", ")}\n`;
@@ -441,15 +458,15 @@ const AdminService = {
         let csv = BOM + `BÁO CÁO THỐNG KÊ SUẤT ĂN NGÀY ${dateStr}\n\n`;
 
         csv += `BẢNG 1: VAI TRÒ CHA/THẦY\n`;
-        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Tổng suất ăn,Tổng số Cha/Thầy\n";
+        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sớm,Ăn sau,Không ăn,Tổng suất ăn,Tổng số Cha/Thầy\n";
         priestStats.forEach(s => {
-            csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.afterMealCount},${s.noMealCount},${s.totalEatingCount},${s.totalMembers}\n`;
+            csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.earlyMealCount || 0},${s.afterMealCount},${s.noMealCount},${s.totalEatingCount},${s.totalMembers}\n`;
         });
 
         csv += `\nBẢNG 2: VAI TRÒ DỰ TU\n`;
-        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sau,Không ăn,Tổng suất ăn,Tổng số Dự tu\n";
+        csv += "Bữa ăn,Giờ ăn,Ăn đúng giờ,Ăn sớm,Ăn sau,Không ăn,Tổng suất ăn,Tổng số Dự tu\n";
         memberStats.forEach(s => {
-            csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.afterMealCount},${s.noMealCount},${s.totalEatingCount},${s.totalMembers}\n`;
+            csv += `"${s.mealInfo.name}","${s.mealInfo.mealTime}",${s.onTimeCount},${s.earlyMealCount || 0},${s.afterMealCount},${s.noMealCount},${s.totalEatingCount},${s.totalMembers}\n`;
         });
 
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });

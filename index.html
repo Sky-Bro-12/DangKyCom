@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261212-3">
+    <link rel="stylesheet" href="css/style.css?v=20261212-4">
 </head>
 
 <body>
@@ -64,6 +64,10 @@
             </div>
         </div>
     </nav>
+
+    <!-- THÔNG BÁO ĐẨY CÔNG KHAI KHI CÓ NGƯỜI ĐĂNG KÝ ĂN SỚM (HIỂN THỊ BÊN NGOÀI MÀN HÌNH CHO BẤT KỲ AI) -->
+    <div id="earlyMealPushContainer" class="position-fixed end-0 p-3 d-none"
+        style="top: 64px; z-index: 1090; width: min(420px, 95vw);" aria-live="polite"></div>
 
     <!-- KHUNG THÔNG BÁO TOAST -->
     <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
@@ -213,6 +217,7 @@
                                     <th class="text-start">Bữa ăn</th>
                                     <th>Giờ ăn</th>
                                     <th class="text-success">Ăn đúng giờ</th>
+                                    <th class="text-info">Ăn sớm</th>
                                     <th class="text-warning">Ăn sau</th>
                                     <th class="text-secondary">Không ăn</th>
                                     <th class="table-primary text-primary fw-bold fs-6">TỔNG SUẤT NẤU (DỰ TU)</th>
@@ -241,6 +246,7 @@
                                     <th class="text-start">Bữa ăn</th>
                                     <th>Giờ ăn</th>
                                     <th class="text-success">Ăn đúng giờ</th>
+                                    <th class="text-info">Ăn sớm</th>
                                     <th class="text-warning">Ăn sau</th>
                                     <th class="text-secondary">Không ăn</th>
                                     <th class="table-primary text-primary fw-bold fs-6">TỔNG SUẤT NẤU (CHA/THẦY)</th>
@@ -276,8 +282,9 @@
                         <div class="col-md-4">
                             <select id="publicPriestStatusFilter" class="form-select form-select-sm" onchange="App.filterPublicPriestMembersList()">
                                 <option value="all">-- Tất cả trạng thái --</option>
-                                <option value="eating" selected>🍲 Chỉ người ăn (Đúng giờ + Ăn sau)</option>
+                                <option value="eating" selected>🍲 Chỉ người ăn (Đúng giờ + Ăn sớm + Ăn sau)</option>
                                 <option value="0">✅ Ăn đúng giờ</option>
+                                <option value="4">⚡ Ăn sớm</option>
                                 <option value="2">⏳ Ăn sau</option>
                                 <option value="1">❌ Không ăn</option>
                             </select>
@@ -468,6 +475,7 @@
                                     <th class="text-start">Bữa ăn</th>
                                     <th>Giờ ăn</th>
                                     <th class="text-success">Ăn đúng giờ</th>
+                                    <th class="text-info">Ăn sớm</th>
                                     <th class="text-warning">Ăn sau</th>
                                     <th class="text-secondary">Không ăn</th>
                                     <th class="table-primary text-primary fw-bold">Tổng dự kiến ăn (Cha/Thầy)</th>
@@ -496,6 +504,7 @@
                                     <th class="text-start">Bữa ăn</th>
                                     <th>Giờ ăn</th>
                                     <th class="text-success">Ăn đúng giờ</th>
+                                    <th class="text-info">Ăn sớm</th>
                                     <th class="text-warning">Ăn sau</th>
                                     <th class="text-secondary">Không ăn</th>
                                     <th class="table-primary text-primary">Tổng dự kiến ăn (Dự tu)</th>
@@ -541,8 +550,9 @@
                         <div class="col-md-3">
                             <select id="memberStatsDetailStatusFilter" class="form-select form-select-sm" onchange="App.filterMemberStatsMembersList()">
                                 <option value="all">-- Tất cả trạng thái --</option>
-                                <option value="eating" selected>🍲 Chỉ người ăn (Đúng giờ + Ăn sau)</option>
+                                <option value="eating" selected>🍲 Chỉ người ăn (Đúng giờ + Ăn sớm + Ăn sau)</option>
                                 <option value="0">✅ Ăn đúng giờ</option>
+                                <option value="4">⚡ Ăn sớm</option>
                                 <option value="2">⏳ Ăn sau</option>
                                 <option value="1">❌ Không ăn</option>
                             </select>
@@ -690,6 +700,7 @@
                                         class="text-danger">*</span></label>
                                 <select id="overrideStatus" class="form-select" required>
                                     <option value="0">Ăn đúng giờ</option>
+                                    <option value="4">Ăn sớm (Dành cho Cha/Thầy)</option>
                                     <option value="2">Ăn sau</option>
                                     <option value="1">Không ăn</option>
                                 </select>
@@ -1545,17 +1556,17 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261212-3"></script>
-    <script src="js/firebase-config.js?v=20261212-3"></script>
-    <script src="js/timeSimulator.js?v=20261212-3"></script>
-    <script src="js/db.js?v=20261212-3"></script>
-    <script src="js/auth.js?v=20261212-3"></script>
-    <script src="js/notificationService.js?v=20261212-3"></script>
-    <script src="js/mealService.js?v=20261212-3"></script>
-    <script src="js/adminService.js?v=20261212-3"></script>
-    <script src="js/memberService.js?v=20261212-3"></script>
-    <script src="js/scheduler.js?v=20261212-3"></script>
-    <script src="js/app.js?v=20261212-3"></script>
+    <script src="js/config.js?v=20261212-4"></script>
+    <script src="js/firebase-config.js?v=20261212-4"></script>
+    <script src="js/timeSimulator.js?v=20261212-4"></script>
+    <script src="js/db.js?v=20261212-4"></script>
+    <script src="js/auth.js?v=20261212-4"></script>
+    <script src="js/notificationService.js?v=20261212-4"></script>
+    <script src="js/mealService.js?v=20261212-4"></script>
+    <script src="js/adminService.js?v=20261212-4"></script>
+    <script src="js/memberService.js?v=20261212-4"></script>
+    <script src="js/scheduler.js?v=20261212-4"></script>
+    <script src="js/app.js?v=20261212-4"></script>
 </body>
 
 </html>
