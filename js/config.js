@@ -195,17 +195,23 @@ function isSundayDateString(dateStr) {
     return !Number.isNaN(d.getTime()) && d.getDay() === 0;
 }
 
-// Helper lấy trạng thái mặc định của từng bữa theo ngày
-// Riêng Bữa trưa Chủ Nhật mặc định là Không ăn; các bữa còn lại mặc định Ăn đúng giờ
-function getDefaultMealStatus(dateStr, mealTypeId) {
+// Helper lấy trạng thái mặc định của từng bữa theo ngày và vai trò
+// Trưa Chủ Nhật: Cha/Thầy mặc định Ăn đúng giờ; Dự tu (hoặc mặc định chung) mặc định Không ăn
+function getDefaultMealStatus(dateStr, mealTypeId, roleOrMember = null) {
     if (isSundayDateString(dateStr) && Number(mealTypeId) === CONFIG.MEAL_TYPES.LUNCH.id) {
+        const resolvedRole = roleOrMember
+            ? normalizeMemberRole(typeof roleOrMember === "object" ? roleOrMember.role : roleOrMember)
+            : null;
+        if (resolvedRole === CONFIG.ROLES.PRIEST) {
+            return CONFIG.MEAL_STATUS.ON_TIME;
+        }
         return CONFIG.MEAL_STATUS.NO_MEAL;
     }
     return CONFIG.MEAL_STATUS.ON_TIME;
 }
 
-function getDefaultMealStatusId(dateStr, mealTypeId) {
-    return getDefaultMealStatus(dateStr, mealTypeId).id;
+function getDefaultMealStatusId(dateStr, mealTypeId, roleOrMember = null) {
+    return getDefaultMealStatus(dateStr, mealTypeId, roleOrMember).id;
 }
 
 // Helper lấy thông tin MealStatus theo id hoặc key (Mặc định: Ăn đúng giờ)

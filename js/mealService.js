@@ -111,7 +111,7 @@ const MealService = {
             const reminderEndDate = new Date(todayDate);
             reminderEndDate.setHours(meal.reminderEndHour, meal.reminderEndMinute, 0, 0);
 
-            const defaultStatusId = getDefaultMealStatusId(dateStr, meal.id);
+            const defaultStatusId = getDefaultMealStatusId(dateStr, meal.id, targetMember);
             const currentReg = registrations.find(r => Number(r.mealType) === Number(meal.id));
             const status = (currentReg && currentReg.status !== null && currentReg.status !== undefined && Number(currentReg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
                 ? Number(currentReg.status)
@@ -249,7 +249,7 @@ const MealService = {
                 ? Boolean(selection.afterMealConfirmed)
                 : false;
 
-            const defaultStatusId = getDefaultMealStatusId(dateStr, selection.mealType);
+            const defaultStatusId = getDefaultMealStatusId(dateStr, selection.mealType, targetMember);
             if (existingIndex >= 0) {
                 const existing = allRegistrations[existingIndex];
                 const prevStatus = Number(existing.status);

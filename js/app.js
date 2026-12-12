@@ -420,6 +420,13 @@ const App = {
         if (!member) return;
 
         const isAccountLocked = !member.isActive;
+        const isPriestRoleView = normalizeMemberRole(member.role) === CONFIG.ROLES.PRIEST;
+        const subtitleEl = document.getElementById("mealRegisterSubtitle");
+        if (subtitleEl) {
+            subtitleEl.innerHTML = isPriestRoleView
+                ? `Mặc định tất cả các bữa ăn (kể cả <strong>Bữa trưa Chủ Nhật</strong>) là <strong class="text-success">Ăn đúng giờ</strong>. Cha/Thầy có thể thay đổi đăng ký linh hoạt trước khi đến giờ ăn.`
+                : `Mặc định các bữa ăn là <strong class="text-success">Ăn đúng giờ</strong> (riêng <strong class="text-secondary">Bữa trưa Chủ Nhật</strong> mặc định là <strong class="text-secondary">Không ăn</strong>). Nếu muốn thay đổi hoặc tự đăng ký ăn trưa Chủ Nhật, vui lòng chọn bên dưới và bấm lưu trước giờ khóa quy định.`;
+        }
         const lockedAlertEl = document.getElementById("mealRegisterLockedAlert");
         const saveBtn = document.getElementById("mealRegisterSaveBtn");
 
@@ -534,7 +541,7 @@ const App = {
         meals.forEach(meal => {
             const check = MealService.checkMealDeadline(this.activeMealDate, meal.id, member);
             const currentReg = existingRegs.find(r => Number(r.mealType) === Number(meal.id));
-            const defaultStatusId = getDefaultMealStatusId(this.activeMealDate, meal.id);
+            const defaultStatusId = getDefaultMealStatusId(this.activeMealDate, meal.id, member);
             const isDefaultNoMeal = defaultStatusId === CONFIG.MEAL_STATUS.NO_MEAL.id;
             const effectiveStatus = (currentReg && currentReg.status !== null && currentReg.status !== undefined && Number(currentReg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
                 ? Number(currentReg.status)
@@ -944,7 +951,8 @@ async saveMealRegistration() {
             this.showToast(localRes.errors.join("<br>"), "warning");
         }
         if (localRes.changedItems.length === 0 && localRes.errors.length === 0) {
-            const msg = isSundayDateString(dateStr)
+            const isMemberSundayNoMeal = isSundayDateString(dateStr) && normalizeMemberRole(member.role) !== CONFIG.ROLES.PRIEST;
+            const msg = isMemberSundayNoMeal
                 ? "✅ Đã giữ nguyên trạng thái đăng ký hiện tại (trưa Chủ Nhật mặc định Không ăn)!"
                 : "✅ Đã xác nhận trạng thái ăn cơm (Mặc định đúng giờ)!";
             this.showToast(msg, "success");
@@ -960,7 +968,8 @@ async saveMealRegistration() {
         if (localRes.errors.length > 0) {
             this.showToast(localRes.errors.join("<br>"), "warning");
         } else {
-            const msg = isSundayDateString(dateStr)
+            const isMemberSundayNoMeal = isSundayDateString(dateStr) && normalizeMemberRole(member.role) !== CONFIG.ROLES.PRIEST;
+            const msg = isMemberSundayNoMeal
                 ? "✅ Đã giữ nguyên trạng thái đăng ký hiện tại (trưa Chủ Nhật mặc định Không ăn)!"
                 : "✅ Đã xác nhận trạng thái ăn cơm (Mặc định đúng giờ)!";
             this.showToast(msg, "success");
@@ -1125,7 +1134,7 @@ renderAdminMeals(dateStr) {
                            ` : ""}`
                         : ""}
                 </td>
-                <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || `Mặc định (${getDefaultMealStatus(r.mealDate, r.mealType).name})`}</td>
+                <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || `Mặc định (${getDefaultMealStatus(r.mealDate, r.mealType, r.memberRole).name})`}</td>
                 <td class="small text-start">${r.lateReason ? this.escapeHtml(r.lateReason) : "-"}</td>
             </tr>
         `).join("");
@@ -1247,7 +1256,7 @@ renderAdminHistory(dateStr) {
     }
 
     tbody.innerHTML = histories.map((h, index) => {
-        const defaultOldStatus = getDefaultMealStatus(h.mealDate, h.mealType);
+        const defaultOldStatus = getDefaultMealStatus(h.mealDate, h.mealType, h.memberRole);
         const hasOldStatus = h.oldStatusInfo && h.oldStatus !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id;
         return `
             <tr>
@@ -1561,8 +1570,8 @@ prepareStatsMembersData(targetDate) {
 
     const list = [];
     mealTypes.forEach(meal => {
-        const defaultStatusId = getDefaultMealStatusId(targetDate, meal.id);
         activeMembers.forEach(member => {
+            const defaultStatusId = getDefaultMealStatusId(targetDate, meal.id, member);
             const reg = registrations.find(r => Number(r.mealType) === Number(meal.id) && Number(r.memberId) === Number(member.id));
             const hasValidReg = reg && reg.status !== null && reg.status !== undefined && Number(reg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id;
             const effectiveStatus = hasValidReg ? Number(reg.status) : defaultStatusId;
@@ -2144,7 +2153,7 @@ renderAdminReminders(dateStr, mealTypeId) {
                 <tr>
                     <td colspan="6" class="py-4 ${isDefaultNoMeal ? "text-muted" : "text-success"} fw-bold">
                         ${isDefaultNoMeal
-                            ? `ℹ️ Bữa trưa Chủ Nhật mặc định Không ăn (chưa có thành viên nào tự đăng ký Ăn đúng giờ hoặc Ăn sau).`
+                            ? `ℹ️ Bữa trưa Chủ Nhật: Cha/Thầy mặc định Ăn đúng giờ, Dự tu mặc định Không ăn (chưa có thành viên nào báo khác mặc định).`
                             : `🎉 Tất cả ${activeMembers.length} thành viên đều ăn đúng giờ (chưa có ai báo ăn sau hoặc nghỉ ăn).`}
                     </td>
                 </tr>
