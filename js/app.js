@@ -528,8 +528,11 @@ const App = {
         const container = document.getElementById("mealCardsContainer");
         container.innerHTML = "";
 
+        const isPriestMember = normalizeMemberRole(member.role) === CONFIG.ROLES.PRIEST;
+        const isPastDateView = this.activeMealDate < TimeSimulator.getTodayString();
+
         meals.forEach(meal => {
-            const check = MealService.checkMealDeadline(this.activeMealDate, meal.id);
+            const check = MealService.checkMealDeadline(this.activeMealDate, meal.id, member);
             const currentReg = existingRegs.find(r => Number(r.mealType) === Number(meal.id));
             const defaultStatusId = getDefaultMealStatusId(this.activeMealDate, meal.id);
             const isDefaultNoMeal = defaultStatusId === CONFIG.MEAL_STATUS.NO_MEAL.id;
@@ -550,7 +553,9 @@ const App = {
                 ? `<span class="badge bg-danger">🔒 Đã bị khóa</span>`
                 : (isExpired
                     ? `<span class="badge bg-danger">🔒 Đã khóa (${meal.deadline})</span>`
-                    : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}">Khóa ${meal.deadline}</span>`);
+                    : (isPriestMember && !isPastDateView
+                        ? `<span class="badge bg-success">🔓 Không giới hạn giờ</span>`
+                        : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}">Khóa ${meal.deadline}</span>`));
 
             const afterMealConfirmHtml = isAfterMealSaved
                 ? (() => {
@@ -625,7 +630,9 @@ const App = {
                         </div>
                         <div class="card-body">
                             <p class="text-muted small mb-2">
-                                ⏱️ ${isExpired ? "Đã khóa đổi trạng thái lúc:" : "Khóa đổi trạng thái lúc:"} <strong>${meal.deadline}</strong>
+                                ${isPriestMember && !isPastDateView
+                                    ? `⏱️ Thành viên <strong>Cha/Thầy</strong> được đăng ký linh hoạt (không khóa theo giờ chốt)`
+                                    : `⏱️ ${isExpired ? "Đã khóa đổi trạng thái lúc:" : "Khóa đổi trạng thái lúc:"} <strong>${meal.deadline}</strong>`}
                             </p>
                             ${isDefaultNoMeal ? `
                                 <div class="alert alert-secondary py-1 px-2 small mb-2">

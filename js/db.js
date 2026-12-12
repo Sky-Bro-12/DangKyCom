@@ -729,11 +729,15 @@ const DB = {
         // Chặn tuyệt đối việc đẩy bù các đăng ký đã quá giờ khóa khi có mạng trở lại
         const validPending = [];
         const expiredPending = [];
+        const allMembers = this.getMembers();
         pending.forEach(item => {
+            const pendingMember = item && item.memberId != null
+                ? allMembers.find(m => Number(m.id) === Number(item.memberId)) || null
+                : null;
             const isExpired = typeof MealService !== "undefined" &&
                 typeof MealService.checkMealDeadline === "function" &&
                 item && item.mealDate && item.mealType !== undefined &&
-                MealService.checkMealDeadline(item.mealDate, item.mealType).isExpired;
+                MealService.checkMealDeadline(item.mealDate, item.mealType, pendingMember).isExpired;
             if (isExpired && !item._allowFlushAfterDeadline) {
                 expiredPending.push(item);
             } else {

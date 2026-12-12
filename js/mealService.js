@@ -14,7 +14,8 @@ const MealService = {
 
     // Kiểm tra thời hạn đăng ký của một bữa ăn cụ thể
     // dateStr: "YYYY-MM-DD", mealTypeId: 0, 1, 2
-    checkMealDeadline(dateStr, mealTypeId) {
+    // Thành viên vai trò Cha/Thầy (CONFIG.ROLES.PRIEST) không bị khóa thời gian đăng ký cho hôm nay và các ngày tới
+    checkMealDeadline(dateStr, mealTypeId, roleOrMember = null) {
         const mealInfo = getMealTypeInfo(mealTypeId);
         const now = TimeSimulator.now();
 
@@ -27,6 +28,18 @@ const MealService = {
             return {
                 isExpired: true,
                 message: "Không thể đăng ký cho ngày đã qua!"
+            };
+        }
+
+        const resolvedRole = roleOrMember
+            ? normalizeMemberRole(typeof roleOrMember === "object" ? roleOrMember.role : roleOrMember)
+            : null;
+        if (resolvedRole === CONFIG.ROLES.PRIEST) {
+            return {
+                isExpired: false,
+                isDeadlineExempt: true,
+                deadlineText: "Không khóa giờ đăng ký (Cha/Thầy)",
+                message: null
             };
         }
 
@@ -64,6 +77,8 @@ const MealService = {
 
         const now = TimeSimulator.now();
         const registrations = this.getMemberRegistrationsForDate(memberId, dateStr);
+        const targetMember = DB.getMembers().find(m => Number(m.id) === Number(memberId));
+        const isPriestRole = Boolean(targetMember && normalizeMemberRole(targetMember.role) === CONFIG.ROLES.PRIEST);
 
         const meals = [
             CONFIG.MEAL_TYPES.BREAKFAST,
@@ -127,8 +142,8 @@ const MealService = {
                 }
             }
 
-            // Nhắc nhở thành viên về trạng thái bữa ăn trước giờ khóa
-            if (!isPastDeadline) {
+            // Nhắc nhở thành viên về trạng thái bữa ăn trước giờ khóa (Cha/Thầy không bị khóa giờ nên không cần nhắc hạn chốt)
+            if (!isPastDeadline && !isPriestRole) {
                 let text = "";
                 if (status !== defaultStatusId) {
                     const highlightClass = status === CONFIG.MEAL_STATUS.ON_TIME.id ? "text-success" : "text-danger";
@@ -193,7 +208,7 @@ const MealService = {
         const nowIso = TimeSimulator.now().toISOString();
 
         validSelections.forEach(selection => {
-            const check = this.checkMealDeadline(dateStr, selection.mealType);
+            const check = this.checkMealDeadline(dateStr, selection.mealType, targetMember);
             if (check.isExpired) {
                 errors.push(check.message || `Đã hết hạn đăng ký bữa ${getMealTypeInfo(selection.mealType).name}!`);
                 return;
