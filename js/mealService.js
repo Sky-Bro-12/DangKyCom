@@ -14,7 +14,7 @@ const MealService = {
 
     // Kiểm tra thời hạn đăng ký của một bữa ăn cụ thể
     // dateStr: "YYYY-MM-DD", mealTypeId: 0, 1, 2
-    // Thành viên vai trò Cha/Thầy (CONFIG.ROLES.PRIEST) không bị khóa thời gian đăng ký cho hôm nay và các ngày tới
+    // Thành viên vai trò Cha/Thầy (CONFIG.ROLES.PRIEST): không khóa trước giờ chốt (deadline), chỉ khóa khi đã quá giờ ăn (mealTime) và luôn chặn ngày quá khứ
     checkMealDeadline(dateStr, mealTypeId, roleOrMember = null) {
         const mealInfo = getMealTypeInfo(mealTypeId);
         const now = TimeSimulator.now();
@@ -35,11 +35,31 @@ const MealService = {
             ? normalizeMemberRole(typeof roleOrMember === "object" ? roleOrMember.role : roleOrMember)
             : null;
         if (resolvedRole === CONFIG.ROLES.PRIEST) {
+            const timeParts = String(mealInfo.mealTime || "00:00").split(":");
+            const hh = Number(timeParts[0]) || 0;
+            const mm = Number(timeParts[1]) || 0;
+            const mealLockDate = new Date(selectedDate);
+            mealLockDate.setHours(hh, mm, 0, 0);
+
+            if (selectedDate > todayDate) {
+                return {
+                    isExpired: false,
+                    isDeadlineExempt: true,
+                    lockTime: mealInfo.mealTime,
+                    deadlineDate: mealLockDate,
+                    deadlineText: `Khóa khi đến giờ ăn (${mealInfo.mealTime}) ngày ${TimeSimulator.formatDateTimeDisplay(selectedDate).split(" ")[0]}`,
+                    message: null
+                };
+            }
+
+            const isPastMealTime = now >= mealLockDate;
             return {
-                isExpired: false,
+                isExpired: isPastMealTime,
                 isDeadlineExempt: true,
-                deadlineText: "Không khóa giờ đăng ký (Cha/Thầy)",
-                message: null
+                lockTime: mealInfo.mealTime,
+                deadlineDate: mealLockDate,
+                deadlineText: `Khóa khi đến giờ ăn (${mealInfo.mealTime})`,
+                message: isPastMealTime ? `Đã quá giờ ăn ${mealInfo.name} (${mealInfo.mealTime}), không thể sửa đăng ký!` : null
             };
         }
 

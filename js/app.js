@@ -552,9 +552,9 @@ const App = {
             const statusBadge = isAccountLocked
                 ? `<span class="badge bg-danger">🔒 Đã bị khóa</span>`
                 : (isExpired
-                    ? `<span class="badge bg-danger">🔒 Đã khóa (${meal.deadline})</span>`
+                    ? `<span class="badge bg-danger">🔒 ${isPriestMember && !isPastDateView ? `Đã quá giờ ăn (${meal.mealTime})` : `Đã khóa (${meal.deadline})`}</span>`
                     : (isPriestMember && !isPastDateView
-                        ? `<span class="badge bg-success">🔓 Không giới hạn giờ</span>`
+                        ? `<span class="badge bg-success">Đang mở</span><span class="badge bg-info text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}" data-lock-mode="mealTime">Khóa ${meal.mealTime}</span>`
                         : `<span class="badge bg-success">Đang mở</span><span class="badge bg-warning text-dark ms-1 meal-countdown" data-meal-id="${meal.id}" data-meal-date="${this.activeMealDate}">Khóa ${meal.deadline}</span>`));
 
             const afterMealConfirmHtml = isAfterMealSaved
@@ -631,7 +631,7 @@ const App = {
                         <div class="card-body">
                             <p class="text-muted small mb-2">
                                 ${isPriestMember && !isPastDateView
-                                    ? `⏱️ Thành viên <strong>Cha/Thầy</strong> được đăng ký linh hoạt (không khóa theo giờ chốt)`
+                                    ? `⏱️ ${isExpired ? "Đã khóa vì quá giờ ăn lúc:" : "Cha/Thầy khóa đổi trạng thái khi đến giờ ăn:"} <strong>${meal.mealTime}</strong>`
                                     : `⏱️ ${isExpired ? "Đã khóa đổi trạng thái lúc:" : "Khóa đổi trạng thái lúc:"} <strong>${meal.deadline}</strong>`}
                             </p>
                             ${isDefaultNoMeal ? `
@@ -2457,15 +2457,25 @@ updateLiveCountdowns() {
     document.querySelectorAll(".meal-countdown").forEach(badge => {
         const mealId = Number(badge.getAttribute("data-meal-id"));
         const targetDateStr = badge.getAttribute("data-meal-date") || this.activeMealDate || TimeSimulator.getTodayString();
+        const lockMode = badge.getAttribute("data-lock-mode") || "deadline";
         const mealInfo = getMealTypeInfo(mealId);
         const targetDate = new Date(targetDateStr + "T00:00:00");
         const deadlineDate = new Date(targetDate);
-        deadlineDate.setHours(mealInfo.deadlineHour, mealInfo.deadlineMinute, 0, 0);
+        let lockTimeLabel = mealInfo.deadline;
+        if (lockMode === "mealTime") {
+            const parts = String(mealInfo.mealTime || "00:00").split(":");
+            deadlineDate.setHours(Number(parts[0]) || 0, Number(parts[1]) || 0, 0, 0);
+            lockTimeLabel = mealInfo.mealTime;
+        } else {
+            deadlineDate.setHours(mealInfo.deadlineHour, mealInfo.deadlineMinute, 0, 0);
+        }
 
         const diffMs = deadlineDate - now;
         if (diffMs <= 0) {
             badge.className = "badge bg-danger ms-1 meal-countdown";
-            badge.textContent = `🔒 Đã khóa (${mealInfo.deadline})`;
+            badge.textContent = lockMode === "mealTime"
+                ? `🔒 Đã quá giờ ăn (${lockTimeLabel})`
+                : `🔒 Đã khóa (${lockTimeLabel})`;
             needsLockRefresh = true;
         } else {
             const totalSeconds = Math.floor(diffMs / 1000);
@@ -2475,10 +2485,10 @@ updateLiveCountdowns() {
 
             if (minutes < 30) {
                 badge.className = "badge bg-danger text-white ms-1 meal-countdown";
-                badge.textContent = `⏳ Khóa ${mealInfo.deadline} (còn ${minutes}:${padSec})`;
+                badge.textContent = `⏳ Khóa ${lockTimeLabel} (còn ${minutes}:${padSec})`;
             } else if (minutes < 60) {
                 badge.className = "badge bg-warning text-dark ms-1 meal-countdown";
-                badge.textContent = `⏳ Khóa ${mealInfo.deadline} (còn ${minutes} phút)`;
+                badge.textContent = `⏳ Khóa ${lockTimeLabel} (còn ${minutes} phút)`;
             } else {
                 const hours = Math.floor(minutes / 60);
                 const remMins = minutes % 60;
@@ -2486,10 +2496,10 @@ updateLiveCountdowns() {
                     const days = Math.floor(hours / 24);
                     const remHours = hours % 24;
                     badge.className = "badge bg-info text-dark ms-1 meal-countdown";
-                    badge.textContent = `Khóa ${mealInfo.deadline} (còn ${days} ngày ${remHours}h)`;
+                    badge.textContent = `Khóa ${lockTimeLabel} (còn ${days} ngày ${remHours}h)`;
                 } else {
                     badge.className = "badge bg-info text-dark ms-1 meal-countdown";
-                    badge.textContent = `Khóa ${mealInfo.deadline} (còn ${hours}h ${remMins}m)`;
+                    badge.textContent = `Khóa ${lockTimeLabel} (còn ${hours}h ${remMins}m)`;
                 }
             }
         }
