@@ -436,7 +436,7 @@ const App = {
         const subtitleEl = document.getElementById("mealRegisterSubtitle");
         if (subtitleEl) {
             subtitleEl.innerHTML = isPriestRoleView
-                ? `Mặc định tất cả các bữa ăn (kể cả <strong>Bữa trưa Chủ Nhật</strong>) là <strong class="text-success">Ăn đúng giờ</strong>. Cha/Thầy có thể thay đổi đăng ký linh hoạt trước khi đến giờ ăn.`
+                ? `Mặc định tất cả các bữa ăn là <strong class="text-success">Ăn đúng giờ</strong>. Cha/Thầy có thể thay đổi đăng ký linh hoạt trước khi đến giờ ăn.`
                 : `Mặc định các bữa ăn là <strong class="text-success">Ăn đúng giờ</strong> (riêng <strong class="text-secondary">Bữa trưa Chủ Nhật</strong> mặc định là <strong class="text-secondary">Không ăn</strong>). Nếu muốn thay đổi hoặc tự đăng ký ăn trưa Chủ Nhật, vui lòng chọn bên dưới và bấm lưu trước giờ khóa quy định.`;
         }
         const lockedAlertEl = document.getElementById("mealRegisterLockedAlert");
