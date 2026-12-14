@@ -23,9 +23,6 @@ const App = {
     publicStatsFilterRole: "all",
     publicStatsFilterStatus: "eating",
     publicStatsSearchQuery: "",
-    publicPriestFilterMeal: "all",
-    publicPriestFilterStatus: "eating",
-    publicPriestSearchQuery: "",
     publicStatsAutoRefreshTimer: null,
     publicStatsAllMembers: [],
     qrTargetUrlType: "official",
@@ -1546,25 +1543,10 @@ renderPublicStats(dateStr) {
         }
     }
 
-    // Lấy dữ liệu thống kê tách riêng theo vai trò (Không gộp tổng suất ăn Cha + Dự tu)
-    const { priestStats, memberStats } = AdminService.getRoleStatisticsBundle(targetDate);
+    // Lấy dữ liệu thống kê dành riêng cho vai trò DỰ TU trên trang QR công khai
+    const memberStats = AdminService.getStatistics(targetDate, CONFIG.ROLES.MEMBER);
 
-    // 1. Render bảng Vai trò CHA/THẦY (Xuất hiện phía trên bảng Dự tu)
-    const priestTbody = document.getElementById("publicPriestStatsTableBody");
-    const priestBadge = document.getElementById("publicPriestTotalEatingBadge");
-    if (priestTbody) {
-        const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA/THẦY)");
-        priestTbody.innerHTML = resPriest.html;
-        if (priestBadge) {
-            priestBadge.textContent = `${resPriest.totalDayEating} suất ăn (${resPriest.totalRoleMembers} Cha/Thầy)`;
-        }
-    }
-
-    // 1b. Render bảng chi tiết thành viên dành riêng cho vai trò CHA/THẦY ở trang QR công khai
-    this.prepareStatsMembersData(targetDate);
-    this.renderPublicPriestMembersTable();
-
-    // 2. Render 4 thẻ chỉ số nhanh dành riêng cho vai trò DỰ TU
+    // Render 4 thẻ chỉ số nhanh dành riêng cho vai trò DỰ TU
     const totalMemberDayEating = memberStats.reduce((sum, s) => sum + s.totalEatingCount, 0);
     const eatingBadge = document.getElementById("publicTotalEatingBadge");
     if (eatingBadge) {
@@ -1870,41 +1852,6 @@ renderMemberStatsMembersTable() {
         countBadgeId: "memberStatsDetailMemberListCount",
         tbodyId: "memberStatsDetailMembersTableBody",
         allowAdminAfterMealAction: false
-    });
-},
-
-filterPublicPriestMembersByMeal(mealType, btnEl) {
-    this.publicPriestFilterMeal = mealType;
-
-    if (btnEl) {
-        const group = document.getElementById("publicPriestMealFilterGroup");
-        if (group) {
-            group.querySelectorAll(".btn").forEach(b => b.classList.remove("active"));
-            btnEl.classList.add("active");
-        }
-    }
-
-    this.renderPublicPriestMembersTable();
-},
-
-filterPublicPriestMembersList() {
-    const statusEl = document.getElementById("publicPriestStatusFilter");
-    if (statusEl) this.publicPriestFilterStatus = statusEl.value;
-
-    const searchEl = document.getElementById("publicPriestMemberSearch");
-    if (searchEl) this.publicPriestSearchQuery = searchEl.value.trim();
-
-    this.renderPublicPriestMembersTable();
-},
-
-renderPublicPriestMembersTable() {
-    this.renderFilteredDetailMembersTable({
-        mealFilter: this.publicPriestFilterMeal,
-        roleFilter: CONFIG.ROLES.PRIEST,
-        statusFilter: this.publicPriestFilterStatus,
-        searchQuery: this.publicPriestSearchQuery,
-        countBadgeId: "publicPriestMemberListCount",
-        tbodyId: "publicPriestMembersTableBody"
     });
 },
 
