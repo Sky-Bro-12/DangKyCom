@@ -79,6 +79,85 @@ main {
     vertical-align: middle;
 }
 
+/* Hiển thị thống nhất định dạng ngày dd/mm/yyyy cho mọi ô chọn ngày */
+.date-vi-wrap {
+    position: relative;
+    display: block;
+    width: 100%;
+}
+
+.date-vi-wrap.date-vi-in-group {
+    flex: 1 1 auto;
+    width: 1%;
+    min-width: 132px;
+    display: flex;
+}
+
+.date-vi-wrap.date-vi-in-group .date-vi-native {
+    border-radius: 0;
+}
+
+.date-vi-native {
+    position: relative;
+    color: transparent !important;
+    caret-color: transparent;
+    padding-right: 2rem !important;
+    width: 100%;
+}
+
+.date-vi-native::-webkit-datetime-edit,
+.date-vi-native::-webkit-datetime-edit-fields-wrapper,
+.date-vi-native::-webkit-datetime-edit-text,
+.date-vi-native::-webkit-datetime-edit-month-field,
+.date-vi-native::-webkit-datetime-edit-day-field,
+.date-vi-native::-webkit-datetime-edit-year-field {
+    color: transparent !important;
+}
+
+.date-vi-native::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 2;
+}
+
+.date-vi-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    padding: 0 2rem 0 0.75rem;
+    color: #212529;
+    font-size: inherit;
+    font-weight: inherit;
+    white-space: nowrap;
+    overflow: hidden;
+    z-index: 1;
+}
+
+.date-vi-overlay.is-centered {
+    justify-content: center;
+    padding-left: 1.75rem;
+}
+
+.date-vi-overlay.is-empty {
+    color: #6c757d;
+}
+
+.date-vi-icon {
+    position: absolute;
+    right: 0.65rem;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.95rem;
+    line-height: 1;
+    pointer-events: none;
+}
+
 /* Badges */
 .badge {
     padding: 6px 10px;

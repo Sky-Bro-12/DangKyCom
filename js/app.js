@@ -43,6 +43,9 @@ const App = {
         // Đăng ký sự kiện
         this.bindEvents();
 
+        // Chuẩn hóa hiển thị dd/mm/yyyy cho tất cả ô chọn ngày trên web
+        this.initDateInputsViFormat();
+
         // Kiểm tra phiên đăng nhập và định tuyến
         this.handleRouting();
 
@@ -1105,6 +1108,97 @@ escapeHtml(value) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+},
+
+formatIsoDateToVi(isoStr) {
+    const clean = String(isoStr || "").trim();
+    const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return "";
+    return `${match[3]}/${match[2]}/${match[1]}`;
+},
+
+initDateInputsViFormat() {
+    if (typeof document === "undefined" || typeof document.querySelectorAll !== "function" || typeof document.createElement !== "function") {
+        return;
+    }
+
+    const inputs = document.querySelectorAll('input[type="date"]');
+    if (!inputs || inputs.length === 0) return;
+
+    const nativeValueDesc = typeof HTMLInputElement !== "undefined"
+        ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")
+        : null;
+
+    inputs.forEach(input => {
+        if (!input || !input.parentNode || (input.dataset && input.dataset.dateViInit === "1")) return;
+        if (input.dataset) input.dataset.dateViInit = "1";
+
+        const wrap = document.createElement("span");
+        const inInputGroup = Boolean(input.parentNode.classList && input.parentNode.classList.contains("input-group"));
+        wrap.className = inInputGroup ? "date-vi-wrap date-vi-in-group" : "date-vi-wrap";
+
+        input.parentNode.insertBefore(wrap, input);
+        wrap.appendChild(input);
+
+        if (input.classList) {
+            input.classList.add("date-vi-native");
+        }
+
+        const overlay = document.createElement("span");
+        const isCentered = Boolean(input.classList && input.classList.contains("text-center"));
+        const isBold = Boolean(input.classList && input.classList.contains("fw-bold"));
+        const isFs6 = Boolean(input.classList && input.classList.contains("fs-6"));
+        overlay.className = `date-vi-overlay${isCentered ? " is-centered" : ""}${isBold ? " fw-bold" : ""}${isFs6 ? " fs-6" : ""}`;
+
+        const textSpan = document.createElement("span");
+        const iconSpan = document.createElement("span");
+        iconSpan.className = "date-vi-icon";
+        iconSpan.textContent = "📅";
+
+        overlay.appendChild(textSpan);
+        overlay.appendChild(iconSpan);
+        wrap.appendChild(overlay);
+
+        const syncOverlay = () => {
+            const rawVal = nativeValueDesc && nativeValueDesc.get
+                ? nativeValueDesc.get.call(input)
+                : input.value;
+            const formatted = this.formatIsoDateToVi(rawVal);
+            if (formatted) {
+                textSpan.textContent = formatted;
+                overlay.classList.remove("is-empty");
+            } else {
+                textSpan.textContent = "dd/mm/yyyy";
+                overlay.classList.add("is-empty");
+            }
+        };
+
+        if (nativeValueDesc && nativeValueDesc.get && nativeValueDesc.set) {
+            Object.defineProperty(input, "value", {
+                configurable: true,
+                enumerable: true,
+                get() {
+                    return nativeValueDesc.get.call(this);
+                },
+                set(v) {
+                    nativeValueDesc.set.call(this, v);
+                    syncOverlay();
+                }
+            });
+        }
+
+        input.addEventListener("input", syncOverlay);
+        input.addEventListener("change", syncOverlay);
+        input.addEventListener("click", () => {
+            if (typeof input.showPicker === "function") {
+                try {
+                    input.showPicker();
+                } catch (_) {}
+            }
+        });
+
+        syncOverlay();
+    });
 },
 
 renderMealHistory() {
