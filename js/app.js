@@ -24,6 +24,8 @@ const App = {
     publicStatsFilterStatus: "eating",
     publicStatsSearchQuery: "",
     publicStatsAutoRefreshTimer: null,
+    publicStatsSyncWaitTimer: null,
+    publicStatsStalePreviewAccepted: false,
     publicStatsAllMembers: [],
     qrTargetUrlType: "official",
     pendingDeleteMemberId: null,
@@ -107,14 +109,39 @@ const App = {
         });
 
         window.addEventListener("offline", () => {
+            this.publicStatsStalePreviewAccepted = false;
             if (typeof DB !== "undefined" && DB.isCloudReady) {
                 DB.updateCloudStatusBadge(false, "📵 Mất kết nối mạng");
+            }
+            if (this.currentView === "public-stats") {
+                this.renderPublicStats(this.activePublicStatsDate);
             }
         });
 
         window.addEventListener("online", () => {
-            if (typeof DB !== "undefined" && DB.isCloudReady && DB.lastCloudError !== "resource-exhausted") {
-                DB.updateCloudStatusBadge(true);
+            this.publicStatsStalePreviewAccepted = false;
+            if (typeof DB !== "undefined") {
+                if (DB.lastCloudError === "network-unavailable") {
+                    DB.lastCloudError = null;
+                }
+                if (DB.isPublicCloudMode() && !DB.isCloudReady && typeof firebase === "undefined" && this.currentView === "public-stats") {
+                    window.location.reload();
+                    return;
+                }
+                if (DB.isPublicCloudMode() && !DB.isCloudReady) {
+                    DB.initFirebase();
+                } else if (DB.isCloudReady && DB.lastCloudError !== "resource-exhausted") {
+                    DB.updateCloudStatusBadge(true);
+                }
+            }
+            if (this.currentView === "public-stats") {
+                this.renderPublicStats(this.activePublicStatsDate);
+            }
+        });
+
+        window.addEventListener("cloud-status-changed", () => {
+            if (this.currentView === "public-stats") {
+                this.renderPublicStats(this.activePublicStatsDate);
             }
         });
     },
@@ -1637,17 +1664,127 @@ renderPublicStats(dateStr) {
         }
     }
 
+    if (this.publicStatsSyncWaitTimer) {
+        clearTimeout(this.publicStatsSyncWaitTimer);
+        this.publicStatsSyncWaitTimer = null;
+    }
+
+    const syncState = (typeof DB !== "undefined" && typeof DB.getPublicStatsSyncState === "function")
+        ? DB.getPublicStatsSyncState(targetDate)
+        : { mode: "local", isLive: true, isSyncing: false, isOfflineOrError: false, hasCachedData: true, lastSyncText: null };
+
+    if (syncState.isLive && syncState.mode === "live") {
+        this.publicStatsStalePreviewAccepted = false;
+    }
+
+    const syncBadge = document.getElementById("publicStatsSyncBadge");
+    const offlineNotice = document.getElementById("publicStatsOfflineNotice");
+    const metricContainer = document.getElementById("publicStatsMetricCards");
+    const summaryCard = document.getElementById("publicStatsSummaryCard");
+    const tbody = document.getElementById("publicStatsTableBody");
+    const eatingBadge = document.getElementById("publicTotalEatingBadge");
+
+    const showDataContainers = syncState.isLive || (syncState.isOfflineOrError && this.publicStatsStalePreviewAccepted && syncState.hasCachedData);
+
+    if (metricContainer && metricContainer.classList) metricContainer.classList.toggle("d-none", !showDataContainers);
+    if (summaryCard && summaryCard.classList) summaryCard.classList.toggle("d-none", !showDataContainers);
+
+    if (syncBadge) {
+        if (syncState.mode === "local") {
+            syncBadge.className = "badge bg-warning bg-opacity-25 text-dark border border-warning p-2";
+            syncBadge.textContent = "💾 Chế độ cục bộ (LocalStorage)";
+        } else if (syncState.isLive) {
+            syncBadge.className = "badge bg-success bg-opacity-25 text-success border border-success p-2";
+            const timeSuffix = syncState.lastSyncText ? ` | Cập nhật ${syncState.lastSyncText}` : "";
+            syncBadge.textContent = `🟢 Trực tuyến${timeSuffix}`;
+        } else if (syncState.isSyncing) {
+            syncBadge.className = "badge bg-info bg-opacity-25 text-dark border border-info p-2";
+            syncBadge.textContent = "⏳ Đang đồng bộ từ máy chủ...";
+        } else if (this.publicStatsStalePreviewAccepted && syncState.hasCachedData) {
+            syncBadge.className = "badge bg-warning text-dark border border-warning p-2";
+            syncBadge.textContent = syncState.lastSyncText
+                ? `⚠️ Bản lưu cũ (${syncState.lastSyncText})`
+                : "⚠️ Đang xem bản lưu cũ";
+        } else {
+            syncBadge.className = "badge bg-danger bg-opacity-25 text-danger border border-danger p-2";
+            syncBadge.textContent = "🔴 Mất kết nối mạng — Chưa thể đồng bộ";
+        }
+    }
+
+    if (offlineNotice) {
+        if (syncState.isLive) {
+            if (offlineNotice.classList) offlineNotice.classList.add("d-none");
+            offlineNotice.innerHTML = "";
+        } else if (syncState.isSyncing) {
+            if (offlineNotice.classList) offlineNotice.classList.remove("d-none");
+            offlineNotice.innerHTML = `
+                <div class="alert alert-info border-info shadow-sm mb-0 text-center py-4">
+                    <div class="spinner-border spinner-border-sm text-info me-2" role="status"></div>
+                    <strong>Đang kết nối máy chủ để lấy quân số suất ăn hiện tại...</strong>
+                </div>
+            `;
+            this.publicStatsSyncWaitTimer = setTimeout(() => {
+                if (this.currentView === "public-stats") {
+                    this.renderPublicStats(this.activePublicStatsDate);
+                }
+            }, 4100);
+        } else if (this.publicStatsStalePreviewAccepted && syncState.hasCachedData) {
+            if (offlineNotice.classList) offlineNotice.classList.remove("d-none");
+            const timeDesc = syncState.lastSyncText ? `lưu từ lúc <strong>${syncState.lastSyncText}</strong>` : "lưu tạm trước đây trên thiết bị";
+            offlineNotice.innerHTML = `
+                <div class="alert alert-warning border-danger shadow-sm mb-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <div class="fw-bold text-danger">⚠️ ĐANG XEM TẠM DỮ LIỆU CŨ — KHÔNG PHẢI SUẤT ĂN HIỆN TẠI</div>
+                        <div class="small text-dark">Thiết bị hiện đang mất kết nối hoặc chưa đồng bộ được máy chủ. Số liệu bên dưới chỉ là bản ${timeDesc}.</div>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-danger fw-bold" onclick="App.disablePublicStatsStalePreview()">🙈 Ẩn lại</button>
+                        <button type="button" class="btn btn-sm btn-primary fw-bold" onclick="App.retryPublicStatsSync()">🔄 Thử kết nối lại</button>
+                    </div>
+                </div>
+            `;
+        } else {
+            if (offlineNotice.classList) offlineNotice.classList.remove("d-none");
+            const lastSyncLine = syncState.lastSyncText
+                ? `<div class="small text-muted mb-3">🕒 Lần đồng bộ có mạng gần nhất trên thiết bị này: <strong>${syncState.lastSyncText}</strong>.</div>`
+                : `<div class="small text-muted mb-3">Thiết bị này chưa có dữ liệu đồng bộ từ trước.</div>`;
+            const staleBtn = syncState.hasCachedData
+                ? `<button type="button" class="btn btn-outline-secondary btn-sm" onclick="App.enablePublicStatsStalePreview()">👁️ Xem tạm dữ liệu cũ${syncState.lastSyncText ? ` (${syncState.lastSyncText})` : ""}</button>`
+                : "";
+            offlineNotice.innerHTML = `
+                <div class="card border-danger shadow-sm">
+                    <div class="card-body text-center py-4">
+                        <h5 class="fw-bold text-danger mb-2">📵 KHÔNG CÓ KẾT NỐI MẠNG — TẠM ẨN SỐ LIỆU SUẤT ĂN</h5>
+                        <p class="mb-2 text-dark">
+                            Không thể tải quân số suất ăn ở thời điểm hiện tại. Hệ thống tạm ẩn bảng thống kê để tránh nhìn nhầm số liệu cũ từ lần có mạng trước đó.
+                        </p>
+                        ${lastSyncLine}
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            <button type="button" class="btn btn-primary fw-bold" onclick="App.retryPublicStatsSync()">🔄 Thử kết nối lại</button>
+                            ${staleBtn}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+    }
+
+    if (!showDataContainers) {
+        if (metricContainer) metricContainer.innerHTML = "";
+        if (tbody) tbody.innerHTML = "";
+        if (eatingBadge) eatingBadge.textContent = "Chưa có dữ liệu";
+        return;
+    }
+
     // Lấy dữ liệu thống kê dành riêng cho vai trò DỰ TU trên trang QR công khai
     const memberStats = AdminService.getStatistics(targetDate, CONFIG.ROLES.MEMBER);
 
     // Render 4 thẻ chỉ số nhanh dành riêng cho vai trò DỰ TU
     const totalMemberDayEating = memberStats.reduce((sum, s) => sum + s.totalEatingCount, 0);
-    const eatingBadge = document.getElementById("publicTotalEatingBadge");
     if (eatingBadge) {
         eatingBadge.textContent = `${totalMemberDayEating} suất ăn (Dự tu)`;
     }
 
-    const metricContainer = document.getElementById("publicStatsMetricCards");
     if (metricContainer) {
         const mealIcons = ["🌅", "☀️", "🌇"];
         const cardStyles = [
@@ -1692,11 +1829,41 @@ renderPublicStats(dateStr) {
     }
 
     // 3. Render Bảng tổng hợp số lượng từng bữa dành riêng cho vai trò DỰ TU
-    const tbody = document.getElementById("publicStatsTableBody");
     if (tbody) {
         const resMember = this.buildRoleStatsTableHtml(memberStats, "⭐️ TỔNG CỘNG (DỰ TU)");
         tbody.innerHTML = resMember.html;
     }
+},
+
+enablePublicStatsStalePreview() {
+    this.publicStatsStalePreviewAccepted = true;
+    this.renderPublicStats(this.activePublicStatsDate);
+},
+
+disablePublicStatsStalePreview() {
+    this.publicStatsStalePreviewAccepted = false;
+    this.renderPublicStats(this.activePublicStatsDate);
+},
+
+retryPublicStatsSync() {
+    this.publicStatsStalePreviewAccepted = false;
+    if (typeof DB !== "undefined" && DB.isPublicCloudMode()) {
+        if (typeof firebase === "undefined" && DB.isBrowserOnline()) {
+            window.location.reload();
+            return;
+        }
+        if (!DB.isCloudReady && DB.isBrowserOnline()) {
+            DB.initFirebase();
+        } else if (DB.isCloudReady && DB.isBrowserOnline()) {
+            if (typeof DB.restartRealtimeSyncIfNeeded === "function") {
+                DB.restartRealtimeSyncIfNeeded();
+            }
+            DB.lastCloudError = null;
+            DB.cloudSyncStartedAt = Date.now();
+            DB.ensureDateRegistrationsLoaded(this.activePublicStatsDate);
+        }
+    }
+    this.renderPublicStats(this.activePublicStatsDate);
 },
 
 changePublicStatsDate(offsetDays) {

@@ -24,8 +24,10 @@ const DB = {
     _isSigningIn: false,
     _initialAuthChecked: false,
     lastCloudError: null,
+    cloudSyncStartedAt: null,
     PENDING_REGS_KEY: "meal_app_pending_registrations",
     LAST_AUTO_CLEANUP_KEY: "meal_app_last_auto_cleanup_date",
+    LAST_CLOUD_SYNC_AT_KEY: "meal_app_last_cloud_sync_at",
 
     // ==========================================
     // 1. TẦNG BỘ NHỚ ĐỆM CỤC BỘ (LOCAL CACHE)
@@ -186,6 +188,129 @@ const DB = {
         return `${y}-${m}-${day}`;
     },
 
+    isBrowserOnline() {
+        return typeof navigator === "undefined" || navigator.onLine !== false;
+    },
+
+    isPublicCloudMode() {
+        return typeof isFirebaseConfigured === "function" && isFirebaseConfigured();
+    },
+
+    recordLastCloudSync(timestamp = Date.now()) {
+        this.set(this.LAST_CLOUD_SYNC_AT_KEY, timestamp);
+    },
+
+    getLastCloudSyncTimestamp() {
+        const ts = this.get(this.LAST_CLOUD_SYNC_AT_KEY, null);
+        return (typeof ts === "number" && Number.isFinite(ts) && ts > 0) ? ts : null;
+    },
+
+    formatLastCloudSyncText() {
+        const ts = this.getLastCloudSyncTimestamp();
+        if (!ts) return null;
+        const d = new Date(ts);
+        if (Number.isNaN(d.getTime())) return null;
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mi = String(d.getMinutes()).padStart(2, "0");
+        const dd = String(d.getDate()).padStart(2, "0");
+        const mm = String(d.getMonth() + 1).padStart(2, "0");
+        const yyyy = d.getFullYear();
+        return `${hh}:${mi} ngày ${dd}/${mm}/${yyyy}`;
+    },
+
+    getPublicStatsSyncState(dateStr) {
+        const hasCachedData = this.getMembers().length > 0;
+        const lastSyncText = this.formatLastCloudSyncText();
+
+        if (!this.isPublicCloudMode()) {
+            return {
+                mode: "local",
+                isLive: true,
+                isSyncing: false,
+                isOfflineOrError: false,
+                reason: null,
+                hasCachedData,
+                lastSyncText
+            };
+        }
+
+        if (!this.isBrowserOnline()) {
+            return {
+                mode: "offline",
+                isLive: false,
+                isSyncing: false,
+                isOfflineOrError: true,
+                reason: "offline",
+                hasCachedData,
+                lastSyncText
+            };
+        }
+
+        if (!this.isCloudReady) {
+            return {
+                mode: "cloud_unavailable",
+                isLive: false,
+                isSyncing: false,
+                isOfflineOrError: true,
+                reason: "cloud-unavailable",
+                hasCachedData,
+                lastSyncText
+            };
+        }
+
+        if (this.lastCloudError) {
+            return {
+                mode: "error",
+                isLive: false,
+                isSyncing: false,
+                isOfflineOrError: true,
+                reason: this.lastCloudError,
+                hasCachedData,
+                lastSyncText
+            };
+        }
+
+        const hasCoreSynced = this.syncedCollections.has("members") && this.syncedCollections.has("registrations");
+        const todayStr = this.getSyncMinDateString(0);
+        const needsPastDateFetch = Boolean(dateStr && dateStr < todayStr);
+        const hasDateSynced = !needsPastDateFetch || this.loadedPastDates.has(dateStr);
+
+        if (hasCoreSynced && hasDateSynced) {
+            return {
+                mode: "live",
+                isLive: true,
+                isSyncing: false,
+                isOfflineOrError: false,
+                reason: null,
+                hasCachedData,
+                lastSyncText
+            };
+        }
+
+        const elapsedMs = this.cloudSyncStartedAt ? (Date.now() - this.cloudSyncStartedAt) : 0;
+        if (elapsedMs < 4000) {
+            return {
+                mode: "syncing",
+                isLive: false,
+                isSyncing: true,
+                isOfflineOrError: false,
+                reason: "syncing",
+                hasCachedData,
+                lastSyncText
+            };
+        }
+
+        return {
+            mode: "timeout",
+            isLive: false,
+            isSyncing: false,
+            isOfflineOrError: true,
+            reason: "timeout",
+            hasCachedData,
+            lastSyncText
+        };
+    },
+
     handleCloudListenerError(source, err) {
         console.warn(`Lỗi lắng nghe Firestore [${source}]:`, err);
         const msg = String(err && err.message || "");
@@ -195,6 +320,12 @@ const DB = {
         } else if (err && err.code === "permission-denied") {
             this.lastCloudError = "permission-denied";
             this.updateCloudStatusBadge(false, "🔒 Cloud bị từ chối quyền ghi");
+        } else if (!this.isBrowserOnline() || (err && err.code === "unavailable") || msg.toLowerCase().includes("network") || msg.toLowerCase().includes("offline")) {
+            this.lastCloudError = "network-unavailable";
+            this.updateCloudStatusBadge(false, "📵 Mất kết nối mạng");
+        }
+        if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("cloud-status-changed", { detail: { source, error: this.lastCloudError } }));
         }
     },
 
@@ -221,6 +352,7 @@ const DB = {
                 snap.forEach(doc => cloudMembers.push(doc.data()));
                 this.set(CONFIG.STORAGE_KEYS.MEMBERS, cloudMembers);
                 this.syncedCollections.add("members");
+                this.recordLastCloudSync();
                 this.saveMembersBundleToCloud(cloudMembers);
                 window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
             } else {
@@ -238,6 +370,7 @@ const DB = {
                     snapshot.forEach(doc => cloudData.push(doc.data()));
                     this.set(CONFIG.STORAGE_KEYS.MEMBERS, cloudData);
                     this.syncedCollections.add("members");
+                    this.recordLastCloudSync();
                     window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
                 }, err => this.handleCloudListenerError("members", err));
                 this.unsubscribers.push(unsub);
@@ -249,10 +382,26 @@ const DB = {
         }
     },
 
+    restartRealtimeSyncIfNeeded() {
+        if (!this.firestore || !this.isCloudReady || !this.isBrowserOnline()) return;
+        const missingCore = !this.syncedCollections.has("members") || !this.syncedCollections.has("registrations");
+        if (!missingCore && !this.lastCloudError) return;
+        while (this.unsubscribers.length > 0) {
+            const unsub = this.unsubscribers.pop();
+            try {
+                if (typeof unsub === "function") unsub();
+            } catch (e) {}
+        }
+        this.isMembersFallbackActive = false;
+        this.lastCloudError = null;
+        this.startRealtimeSync();
+    },
+
     // Lắng nghe dữ liệu tối ưu: chỉ đọc 1 doc thành viên + đăng ký cơm từ hôm nay trở đi
     // (Không đọc bảng users hay lịch sử cũ ở trang QR công khai / thành viên thường)
     startRealtimeSync() {
         if (!this.firestore) return;
+        this.cloudSyncStartedAt = Date.now();
 
         // 1. Lắng nghe 1 document gộp thành viên (1 lượt đọc thay vì đọc từng người)
         const bundleUnsub = this.firestore.collection("app_cache").doc("members_bundle").onSnapshot(doc => {
@@ -264,6 +413,7 @@ const DB = {
 
             if (doc.exists && doc.data() && Array.isArray(doc.data().items)) {
                 this.syncedCollections.add("members");
+                this.recordLastCloudSync();
                 this.set(CONFIG.STORAGE_KEYS.MEMBERS, doc.data().items);
                 window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
             } else {
@@ -291,6 +441,7 @@ const DB = {
                 }
 
                 this.syncedCollections.add("registrations");
+                this.recordLastCloudSync();
 
                 const cloudTodayPlus = [];
                 snapshot.forEach(doc => cloudTodayPlus.push(doc.data()));
@@ -454,7 +605,7 @@ const DB = {
 
     // Tải đăng ký cơm của 1 ngày trong quá khứ theo nhu cầu (chỉ tải 1 lần mỗi ngày)
     async ensureDateRegistrationsLoaded(dateStr) {
-        if (!this.firestore || !this.isCloudReady || !dateStr) return;
+        if (!this.firestore || !this.isCloudReady || !dateStr || !this.isBrowserOnline()) return;
         const todayStr = this.getSyncMinDateString(0);
         if (dateStr >= todayStr || this.loadedPastDates.has(dateStr)) return;
         this.loadedPastDates.add(dateStr);
@@ -463,10 +614,11 @@ const DB = {
             const snap = await this.firestore.collection("registrations").where("mealDate", "==", dateStr).get();
             const docs = [];
             snap.forEach(doc => docs.push(doc.data()));
+            this.recordLastCloudSync();
             if (docs.length > 0) {
                 this.mergeRegistrationsIntoLocal(docs);
-                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "registrations" } }));
             }
+            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "registrations" } }));
         } catch (e) {
             this.loadedPastDates.delete(dateStr);
             this.handleCloudListenerError("registrations-past-date", e);
