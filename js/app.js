@@ -1810,7 +1810,7 @@ filterMemberStatsMembersList() {
     this.renderMemberStatsMembersTable();
 },
 
-renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQuery, countBadgeId, tbodyId, allowAdminAfterMealAction = false }) {
+renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, statusFilter, searchQuery, countBadgeId, tbodyId, printFilterSummaryId = "", allowAdminAfterMealAction = false }) {
     if (!this.publicStatsAllMembers) return;
 
     let items = [...this.publicStatsAllMembers];
@@ -1854,6 +1854,34 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
 
     const countBadge = document.getElementById(countBadgeId);
     if (countBadge) countBadge.textContent = `${items.length} lượt`;
+
+    if (printFilterSummaryId) {
+        const printSummaryEl = document.getElementById(printFilterSummaryId);
+        if (printSummaryEl) {
+            const effectiveDate = targetDate || items[0]?.mealDate || this.publicStatsAllMembers[0]?.mealDate || TimeSimulator.getTodayString();
+            const dateParts = effectiveDate.split("-");
+            const formattedDate = dateParts.length === 3 ? `${dateParts[2]}/${dateParts[1]}/${dateParts[0]}` : effectiveDate;
+            const mealLabels = { all: "Tất cả bữa", "0": "Bữa sáng", "1": "Bữa trưa", "2": "Bữa chiều" };
+            const roleLabels = { all: "Tất cả vai trò", Cha: "Cha/Thầy", "Dự tu": "Dự tu" };
+            const statusLabels = {
+                all: "Tất cả trạng thái",
+                eating: "Chỉ người ăn (Đúng giờ + Ăn sớm + Ăn sau)",
+                "0": "Ăn đúng giờ",
+                "4": "Ăn sớm",
+                "2": "Ăn sau",
+                "1": "Không ăn"
+            };
+            const summaryParts = [
+                `Ngày: ${formattedDate}`,
+                `Bữa: ${mealLabels[String(mealFilter)] || "Tất cả bữa"}`,
+                `Vai trò: ${roleLabels[roleFilter] || "Tất cả vai trò"}`,
+                `Lựa chọn: ${statusLabels[String(statusFilter)] || "Tất cả trạng thái"}`
+            ];
+            if (searchQuery) summaryParts.push(`Tìm kiếm: "${searchQuery}"`);
+            summaryParts.push(`Tổng: ${items.length} lượt`);
+            printSummaryEl.textContent = summaryParts.join("  •  ");
+        }
+    }
 
     const tbody = document.getElementById(tbodyId);
     if (!tbody) return;
@@ -1927,24 +1955,28 @@ renderFilteredDetailMembersTable({ mealFilter, roleFilter, statusFilter, searchQ
 
 renderAdminStatsMembersTable() {
     this.renderFilteredDetailMembersTable({
+        targetDate: this.activeAdminDate,
         mealFilter: this.publicStatsFilterMeal,
         roleFilter: this.publicStatsFilterRole,
         statusFilter: this.publicStatsFilterStatus,
         searchQuery: this.publicStatsSearchQuery,
         countBadgeId: "adminDetailMemberListCount",
         tbodyId: "adminDetailMembersTableBody",
+        printFilterSummaryId: "adminStatsPrintFilterSummary",
         allowAdminAfterMealAction: AuthService.isAdmin()
     });
 },
 
 renderMemberStatsMembersTable() {
     this.renderFilteredDetailMembersTable({
+        targetDate: this.activeMemberStatsDate,
         mealFilter: this.memberStatsFilterMeal,
         roleFilter: this.memberStatsFilterRole,
         statusFilter: this.memberStatsFilterStatus,
         searchQuery: this.memberStatsSearchQuery,
         countBadgeId: "memberStatsDetailMemberListCount",
         tbodyId: "memberStatsDetailMembersTableBody",
+        printFilterSummaryId: "memberStatsPrintFilterSummary",
         allowAdminAfterMealAction: false
     });
 },

@@ -204,6 +204,10 @@ main {
     letter-spacing: 0.3px;
 }
 
+.print-only-summary {
+    display: none;
+}
+
 /* Định dạng in ấn sạch đẹp (A4 / Máy in nhà bếp) */
 @media print {
     .navbar,
@@ -213,12 +217,16 @@ main {
     #earlyMealPushContainer,
     #cloudStatusBadge,
     .modal,
-    .print-hide-detail,
+    .print-hide-filter,
     #publicMealFilterGroup,
     #publicStatusFilter,
     #publicMemberSearch,
     .input-group button {
         display: none !important;
+    }
+
+    .print-only-summary {
+        display: block !important;
     }
 
     body {
@@ -235,6 +243,22 @@ main {
     .card {
         border: 1px solid #ccc !important;
         box-shadow: none !important;
+    }
+
+    .table-responsive {
+        max-height: none !important;
+        overflow: visible !important;
+    }
+
+    .sticky-top {
+        position: static !important;
+    }
+
+    thead {
+        display: table-header-group;
+    }
+
+    tr {
         break-inside: avoid;
     }
 
