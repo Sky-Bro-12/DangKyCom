@@ -430,7 +430,7 @@ const AdminService = {
         const priestList = activeMembers.filter(m => normalizeMemberRole(m.role) === CONFIG.ROLES.PRIEST);
         const memberList = activeMembers.filter(m => normalizeMemberRole(m.role) === CONFIG.ROLES.MEMBER);
 
-        let msg = `🍚 [THÔNG BÁO BÁO CƠM] 🍚\n`;
+        let msg = `🍚 [NHẮC NHỞ ĐĂNG KÝ CƠM] 🍚\n`;
         msg += `📅 Ngày: ${dateFormatted}\n`;
         msg += `🍽️ Bữa ăn: ${mealInfo.name.toUpperCase()} (Giờ ăn: ${mealInfo.mealTime})\n`;
         msg += `⏰ Hạn chốt đổi trạng thái: ${mealInfo.deadline}\n`;
