@@ -141,7 +141,7 @@ const App = {
                 return;
             }
             if (hash === "member-stats" && !AuthService.isDuTuMember()) {
-                this.showToast("Trang thống kê chi tiết chỉ dành cho thành viên vai trò Dự tu!", "warning");
+                this.showToast("Trang danh sách chi tiết chỉ dành cho thành viên vai trò Dự tu!", "warning");
                 window.location.hash = "#meal-register";
                 return;
             }
@@ -273,7 +273,7 @@ const App = {
             const memberStatsNav = AuthService.isDuTuMember()
                 ? `<li class="nav-item">
                     <a class="nav-link ${this.currentView === "member-stats" ? "active" : ""}" href="#member-stats">
-                        📈 Thống kê chi tiết
+                        📋 Danh sách
                     </a>
                 </li>`
                 : "";
@@ -319,7 +319,7 @@ const App = {
                 </li>
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "admin-stats" ? "active" : ""}" href="#admin-stats">
-                        📊 Thống kê
+                        📋 Danh sách
                     </a>
                 </li>
                 <li class="nav-item">
@@ -1442,7 +1442,7 @@ buildRoleStatsTableHtml(stats, totalRowLabel, totalRowClass = "table-light") {
     return { html, totalDayEating, totalRoleMembers };
 },
 
-renderFullStatsDashboard({ targetDate, dateInputId, priestTbodyId, priestBadgeId, memberTbodyId, memberBadgeId, renderDetailFn }) {
+renderFullStatsDashboard({ targetDate, dateInputId, renderDetailFn }) {
     const dateInput = document.getElementById(dateInputId);
     if (dateInput) dateInput.value = targetDate;
 
@@ -1450,31 +1450,7 @@ renderFullStatsDashboard({ targetDate, dateInputId, priestTbodyId, priestBadgeId
         DB.ensureDateRegistrationsLoaded(targetDate);
     }
 
-    const { priestStats, memberStats } = AdminService.getRoleStatisticsBundle(targetDate);
-
-    // 1. Bảng thống kê riêng cho vai trò CHA/THẦY (Phía trên)
-    const priestTbody = document.getElementById(priestTbodyId);
-    const priestBadge = document.getElementById(priestBadgeId);
-    if (priestTbody) {
-        const resPriest = this.buildRoleStatsTableHtml(priestStats, "⭐️ TỔNG CỘNG (CHA/THẦY)");
-        priestTbody.innerHTML = resPriest.html;
-        if (priestBadge) {
-            priestBadge.textContent = `${resPriest.totalDayEating} suất ăn (${resPriest.totalRoleMembers} Cha/Thầy)`;
-        }
-    }
-
-    // 2. Bảng thống kê riêng cho vai trò DỰ TU (Phía dưới)
-    const memberTbody = document.getElementById(memberTbodyId);
-    const memberBadge = document.getElementById(memberBadgeId);
-    if (memberTbody) {
-        const resMember = this.buildRoleStatsTableHtml(memberStats, "⭐️ TỔNG CỘNG (DỰ TU)");
-        memberTbody.innerHTML = resMember.html;
-        if (memberBadge) {
-            memberBadge.textContent = `${resMember.totalDayEating} suất ăn (${resMember.totalRoleMembers} Dự tu)`;
-        }
-    }
-
-    // 3. Render bảng chi tiết danh sách thành viên đăng ký cơm
+    // Render bảng chi tiết danh sách thành viên đăng ký cơm
     this.prepareStatsMembersData(targetDate);
     if (typeof renderDetailFn === "function") {
         renderDetailFn();
@@ -1487,10 +1463,6 @@ renderAdminStats(dateStr) {
     this.renderFullStatsDashboard({
         targetDate,
         dateInputId: "adminStatsDate",
-        priestTbodyId: "adminPriestStatsTableBody",
-        priestBadgeId: "adminPriestTotalBadge",
-        memberTbodyId: "adminStatsTableBody",
-        memberBadgeId: "adminMemberTotalBadge",
         renderDetailFn: () => this.renderAdminStatsMembersTable()
     });
 },
@@ -1501,10 +1473,6 @@ renderMemberStats(dateStr) {
     this.renderFullStatsDashboard({
         targetDate,
         dateInputId: "memberStatsDate",
-        priestTbodyId: "memberStatsPriestTableBody",
-        priestBadgeId: "memberStatsPriestTotalBadge",
-        memberTbodyId: "memberStatsTableBody",
-        memberBadgeId: "memberStatsMemberTotalBadge",
         renderDetailFn: () => this.renderMemberStatsMembersTable()
     });
 },

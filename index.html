@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261214-2">
+    <link rel="stylesheet" href="css/style.css?v=20261214-3">
 </head>
 
 <body>
@@ -342,10 +342,10 @@
             </div>
         </section>
 
-        <!-- 3B. MÀN HÌNH THỐNG KÊ CHI TIẾT DÀNH RIÊNG CHO VAI TRÒ DỰ TU -->
+        <!-- 3B. MÀN HÌNH DANH SÁCH ĐĂNG KÝ CƠM CHI TIẾT DÀNH RIÊNG CHO VAI TRÒ DỰ TU -->
         <section id="view-member-stats" class="app-view d-none">
             <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
-                <h2 class="fw-bold text-dark mb-2 mb-md-0">THỐNG KÊ SỐ LƯỢNG SUẤT ĂN</h2>
+                <h2 class="fw-bold text-dark mb-2 mb-md-0">DANH SÁCH ĐĂNG KÝ CƠM</h2>
                 <div>
                     <button class="btn btn-warning text-dark fw-bold me-2" onclick="App.showQrModal()">
                         📱 Mã QR Thống Kê
@@ -367,68 +367,10 @@
                 <div class="card-body">
                     <div class="row align-items-center">
                         <div class="col-md-4">
-                            <label class="form-label fw-bold">Chọn ngày thống kê:</label>
+                            <label class="form-label fw-bold">Chọn ngày xem danh sách:</label>
                             <input type="date" id="memberStatsDate" class="form-control"
                                 onchange="App.renderMemberStats(this.value)">
                         </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Bảng thống kê riêng cho vai trò CHA/THẦY -->
-            <div class="card shadow-sm mb-4 border-primary">
-                <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>⛪ THỐNG KÊ SUẤT ĂN - VAI TRÒ: CHA/THẦY</span>
-                    <span class="badge bg-light text-primary fs-6" id="memberStatsPriestTotalBadge">0 suất ăn (Cha/Thầy)</span>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-striped text-center align-middle mb-0">
-                            <thead class="table-primary">
-                                <tr>
-                                    <th class="text-start">Bữa ăn</th>
-                                    <th>Giờ ăn</th>
-                                    <th class="text-success">Ăn đúng giờ</th>
-                                    <th class="text-info">Ăn sớm</th>
-                                    <th class="text-warning">Ăn sau</th>
-                                    <th class="text-secondary">Không ăn</th>
-                                    <th class="table-primary text-primary fw-bold">Tổng dự kiến ăn (Cha/Thầy)</th>
-                                    <th>Tổng số Cha/Thầy</th>
-                                </tr>
-                            </thead>
-                            <tbody id="memberStatsPriestTableBody">
-                                <!-- Render động bởi app.js -->
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Bảng thống kê riêng cho vai trò DỰ TU -->
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
-                    <span>👤 THỐNG KÊ SUẤT ĂN - VAI TRÒ: DỰ TU</span>
-                    <span class="badge bg-primary fs-6" id="memberStatsMemberTotalBadge">0 suất ăn (Dự tu)</span>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-striped text-center align-middle mb-0">
-                            <thead class="table-dark">
-                                <tr>
-                                    <th class="text-start">Bữa ăn</th>
-                                    <th>Giờ ăn</th>
-                                    <th class="text-success">Ăn đúng giờ</th>
-                                    <th class="text-info">Ăn sớm</th>
-                                    <th class="text-warning">Ăn sau</th>
-                                    <th class="text-secondary">Không ăn</th>
-                                    <th class="table-primary text-primary">Tổng dự kiến ăn (Dự tu)</th>
-                                    <th>Tổng số Dự tu</th>
-                                </tr>
-                            </thead>
-                            <tbody id="memberStatsTableBody">
-                                <!-- Render động bởi app.js -->
-                            </tbody>
-                        </table>
                     </div>
                 </div>
             </div>
@@ -519,7 +461,7 @@
                         📱 Mã QR Thống kê
                     </button>
                     <a href="#admin-stats" class="btn btn-success">
-                        📊 Thống kê suất ăn
+                        📋 Danh sách
                     </a>
                 </div>
             </div>
@@ -692,10 +634,10 @@
             </div>
         </section>
 
-        <!-- 7. MÀN HÌNH THỐNG KÊ SUẤT ĂN -->
+        <!-- 7. MÀN HÌNH DANH SÁCH ĐĂNG KÝ CƠM CHI TIẾT (ADMIN) -->
         <section id="view-admin-stats" class="app-view d-none">
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
-                    <h2 class="fw-bold text-dark mb-2 mb-md-0">THỐNG KÊ SỐ LƯỢNG SUẤT ĂN</h2>
+                    <h2 class="fw-bold text-dark mb-2 mb-md-0">DANH SÁCH ĐĂNG KÝ CƠM</h2>
                     <div>
                         <button class="btn btn-warning text-dark fw-bold me-2" onclick="App.showQrModal()">
                             📱 Mã QR Thống Kê
@@ -717,68 +659,10 @@
                     <div class="card-body">
                         <div class="row align-items-center">
                             <div class="col-md-4">
-                                <label class="form-label fw-bold">Chọn ngày thống kê:</label>
+                                <label class="form-label fw-bold">Chọn ngày xem danh sách:</label>
                                 <input type="date" id="adminStatsDate" class="form-control"
                                     onchange="App.renderAdminStats(this.value)">
                             </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Bảng thống kê riêng cho vai trò CHA/THẦY (Xuất hiện phía trên bảng Dự tu) -->
-                <div class="card shadow-sm mb-4 border-primary">
-                    <div class="card-header bg-primary text-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>⛪ THỐNG KÊ SUẤT ĂN - VAI TRÒ: CHA/THẦY</span>
-                        <span class="badge bg-light text-primary fs-6" id="adminPriestTotalBadge">0 suất ăn (Cha/Thầy)</span>
-                    </div>
-                    <div class="card-body p-0">
-                        <div class="table-responsive">
-                            <table class="table table-bordered table-striped text-center align-middle mb-0">
-                                <thead class="table-primary">
-                                    <tr>
-                                        <th class="text-start">Bữa ăn</th>
-                                        <th>Giờ ăn</th>
-                                        <th class="text-success">Ăn đúng giờ</th>
-                                        <th class="text-info">Ăn sớm</th>
-                                        <th class="text-warning">Ăn sau</th>
-                                        <th class="text-secondary">Không ăn</th>
-                                        <th class="table-primary text-primary fw-bold">Tổng dự kiến ăn (Cha/Thầy)</th>
-                                        <th>Tổng số Cha/Thầy</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="adminPriestStatsTableBody">
-                                    <!-- Render động bởi app.js -->
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Bảng thống kê riêng cho vai trò DỰ TU -->
-                <div class="card shadow-sm mb-4">
-                    <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
-                        <span>👤 THỐNG KÊ SUẤT ĂN - VAI TRÒ: DỰ TU</span>
-                        <span class="badge bg-primary fs-6" id="adminMemberTotalBadge">0 suất ăn (Dự tu)</span>
-                    </div>
-                    <div class="card-body p-0">
-                        <div class="table-responsive">
-                            <table class="table table-bordered table-striped text-center align-middle mb-0">
-                                <thead class="table-dark">
-                                    <tr>
-                                        <th class="text-start">Bữa ăn</th>
-                                        <th>Giờ ăn</th>
-                                        <th class="text-success">Ăn đúng giờ</th>
-                                        <th class="text-info">Ăn sớm</th>
-                                        <th class="text-warning">Ăn sau</th>
-                                        <th class="text-secondary">Không ăn</th>
-                                        <th class="table-primary text-primary">Tổng dự kiến ăn (Dự tu)</th>
-                                        <th>Tổng số Dự tu</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="adminStatsTableBody">
-                                    <!-- Render động bởi app.js -->
-                                </tbody>
-                            </table>
                         </div>
                     </div>
                 </div>
@@ -1473,17 +1357,17 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261214-2"></script>
-    <script src="js/firebase-config.js?v=20261214-2"></script>
-    <script src="js/timeSimulator.js?v=20261214-2"></script>
-    <script src="js/db.js?v=20261214-2"></script>
-    <script src="js/auth.js?v=20261214-2"></script>
-    <script src="js/notificationService.js?v=20261214-2"></script>
-    <script src="js/mealService.js?v=20261214-2"></script>
-    <script src="js/adminService.js?v=20261214-2"></script>
-    <script src="js/memberService.js?v=20261214-2"></script>
-    <script src="js/scheduler.js?v=20261214-2"></script>
-    <script src="js/app.js?v=20261214-2"></script>
+    <script src="js/config.js?v=20261214-3"></script>
+    <script src="js/firebase-config.js?v=20261214-3"></script>
+    <script src="js/timeSimulator.js?v=20261214-3"></script>
+    <script src="js/db.js?v=20261214-3"></script>
+    <script src="js/auth.js?v=20261214-3"></script>
+    <script src="js/notificationService.js?v=20261214-3"></script>
+    <script src="js/mealService.js?v=20261214-3"></script>
+    <script src="js/adminService.js?v=20261214-3"></script>
+    <script src="js/memberService.js?v=20261214-3"></script>
+    <script src="js/scheduler.js?v=20261214-3"></script>
+    <script src="js/app.js?v=20261214-3"></script>
 </body>
 
 </html>
