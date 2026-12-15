@@ -218,6 +218,176 @@ const NotificationService = {
             console.error("Không thể sao chép vào bộ nhớ tạm:", e);
             return false;
         }
+    },
+
+    // ==========================================
+    // 5. SERVICE WORKER & WEB PUSH NỀN (KHI ĐÓNG TRANG WEB)
+    // ==========================================
+    getOrCreateDeviceId() {
+        const key = (typeof CONFIG !== "undefined" && CONFIG.STORAGE_KEYS && CONFIG.STORAGE_KEYS.PUSH_DEVICE_ID)
+            ? CONFIG.STORAGE_KEYS.PUSH_DEVICE_ID
+            : "meal_app_push_device_id";
+        let id = "";
+        try {
+            id = localStorage.getItem(key) || "";
+            if (!id) {
+                id = `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+                localStorage.setItem(key, id);
+            }
+        } catch (e) {
+            id = `dev_${Date.now()}`;
+        }
+        return id;
+    },
+
+    getPushWorkerUrl() {
+        let localUrl = "";
+        try {
+            if (typeof DB !== "undefined" && typeof CONFIG !== "undefined" && CONFIG.STORAGE_KEYS && CONFIG.STORAGE_KEYS.PUSH_WORKER_URL) {
+                localUrl = DB.get(CONFIG.STORAGE_KEYS.PUSH_WORKER_URL, "") || "";
+            }
+        } catch (e) {}
+        const staticUrl = (typeof PUSH_WORKER_CONFIG !== "undefined" && PUSH_WORKER_CONFIG.workerUrl)
+            ? PUSH_WORKER_CONFIG.workerUrl
+            : "";
+        return String(localUrl || staticUrl || "").trim().replace(/\/+$/, "");
+    },
+
+    getVapidPublicKey() {
+        return (typeof PUSH_WORKER_CONFIG !== "undefined" && PUSH_WORKER_CONFIG.vapidPublicKey)
+            ? String(PUSH_WORKER_CONFIG.vapidPublicKey).trim()
+            : "";
+    },
+
+    isBackgroundPushConfigured() {
+        const url = this.getPushWorkerUrl();
+        const key = this.getVapidPublicKey();
+        return Boolean((url.startsWith("https://") || url.startsWith("http://localhost")) && key.length > 20);
+    },
+
+    urlBase64ToUint8Array(base64String) {
+        const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+        const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+        const rawData = atob(base64);
+        const outputArray = new Uint8Array(rawData.length);
+        for (let i = 0; i < rawData.length; ++i) {
+            outputArray[i] = rawData.charCodeAt(i);
+        }
+        return outputArray;
+    },
+
+    async registerServiceWorker() {
+        if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+            return null;
+        }
+        try {
+            const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+            return reg;
+        } catch (e) {
+            console.warn("Không thể đăng ký Service Worker (sw.js):", e);
+            return null;
+        }
+    },
+
+    async subscribeBackgroundPushAsync() {
+        if (!this.isBackgroundPushConfigured()) {
+            return { success: false, reason: "not_configured", message: "Chưa cấu hình link Cloudflare Push Worker." };
+        }
+        if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || typeof PushManager === "undefined") {
+            return { success: false, reason: "unsupported", message: "Trình duyệt/máy này chưa hỗ trợ Web Push nền." };
+        }
+        if (this.getPermission() !== "granted") {
+            return { success: false, reason: "no_permission", message: "Chưa cấp quyền thông báo trình duyệt." };
+        }
+
+        const idToken = (typeof DB !== "undefined" && typeof DB.getFirebaseIdToken === "function")
+            ? await DB.getFirebaseIdToken()
+            : null;
+        if (!idToken) {
+            return { success: false, reason: "no_auth_token", message: "Cần đăng nhập tài khoản để đăng ký nhận thông báo." };
+        }
+
+        const reg = await this.registerServiceWorker();
+        if (!reg || !reg.pushManager) {
+            return { success: false, reason: "sw_failed", message: "Không thể khởi tạo Service Worker." };
+        }
+
+        const readyReg = (navigator.serviceWorker.ready) ? await navigator.serviceWorker.ready : reg;
+        let sub = await readyReg.pushManager.getSubscription();
+        if (!sub) {
+            sub = await readyReg.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: this.urlBase64ToUint8Array(this.getVapidPublicKey())
+            });
+        }
+
+        const res = await fetch(`${this.getPushWorkerUrl()}/subscribe`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${idToken}`
+            },
+            body: JSON.stringify({
+                subscription: sub.toJSON ? sub.toJSON() : sub,
+                deviceId: this.getOrCreateDeviceId()
+            })
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+            return { success: false, reason: "worker_error", message: data.error || "Không thể đăng ký nhận Push trên Worker." };
+        }
+        return { success: true };
+    },
+
+    async unsubscribeBackgroundPushAsync() {
+        if (!this.isBackgroundPushConfigured()) return { success: true };
+        const idToken = (typeof DB !== "undefined" && typeof DB.getFirebaseIdToken === "function")
+            ? await DB.getFirebaseIdToken()
+            : null;
+        if (!idToken) return { success: false };
+
+        try {
+            await fetch(`${this.getPushWorkerUrl()}/unsubscribe`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${idToken}`
+                },
+                body: JSON.stringify({ deviceId: this.getOrCreateDeviceId() })
+            });
+            return { success: true };
+        } catch (e) {
+            return { success: false };
+        }
+    },
+
+    async sendBackgroundChatPushAsync(roomId, msgObj) {
+        if (!this.isBackgroundPushConfigured()) return { ok: false, reason: "not_configured" };
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, reason: "offline" };
+
+        const idToken = (typeof DB !== "undefined" && typeof DB.getFirebaseIdToken === "function")
+            ? await DB.getFirebaseIdToken()
+            : null;
+        if (!idToken) return { ok: false, reason: "no_auth_token" };
+
+        try {
+            const res = await fetch(`${this.getPushWorkerUrl()}/send-chat`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${idToken}`
+                },
+                body: JSON.stringify({
+                    roomId,
+                    message: msgObj,
+                    deviceId: this.getOrCreateDeviceId()
+                })
+            });
+            return await res.json().catch(() => ({ ok: res.ok }));
+        } catch (e) {
+            return { ok: false, error: e.message };
+        }
     }
 };
 

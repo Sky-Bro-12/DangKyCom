@@ -155,6 +155,9 @@ const AuthService = {
 
     // Đăng xuất
     logout() {
+        if (typeof NotificationService !== "undefined" && typeof NotificationService.unsubscribeBackgroundPushAsync === "function") {
+            NotificationService.unsubscribeBackgroundPushAsync().catch(() => {});
+        }
         DB.remove(CONFIG.STORAGE_KEYS.CURRENT_USER);
         if (typeof DB !== "undefined") {
             if (typeof DB.stopUsersSync === "function") {

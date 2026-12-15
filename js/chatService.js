@@ -191,6 +191,10 @@ const ChatService = {
             this.saveRoomMessagesLocal(roomId, existing);
         }
 
+        if (typeof NotificationService !== "undefined" && typeof NotificationService.sendBackgroundChatPushAsync === "function") {
+            NotificationService.sendBackgroundChatPushAsync(roomId, msgObj).catch(() => {});
+        }
+
         if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "chat_messages", roomId, newMessage: msgObj } }));
         }

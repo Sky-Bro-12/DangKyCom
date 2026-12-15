@@ -23,3 +23,9 @@ function isFirebaseConfigured() {
            FIREBASE_CONFIG.projectId &&
            FIREBASE_CONFIG.projectId !== "YOUR_PROJECT_ID";
 }
+
+// Cấu hình Web Push nền (Cloudflare Worker + VAPID Public Key) để báo tin nhắn ngay cả khi tắt trang web
+const PUSH_WORKER_CONFIG = {
+    workerUrl: "",
+    vapidPublicKey: "BLnN6VoHhU50dezfQaCh247UVm40h1zWwTxfnR6B1GxKgma4cp7vDtk6BlwpkzeeHZCgiYDeheBIMnhUIWv9mls"
+};

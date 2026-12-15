@@ -513,6 +513,11 @@ const DB = {
                     updated = true;
                 }
 
+                if (typeof data.pushWorkerUrl === "string") {
+                    this.set(CONFIG.STORAGE_KEYS.PUSH_WORKER_URL, data.pushWorkerUrl.trim());
+                    updated = true;
+                }
+
                 if (updated) {
                     window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "meal_deadlines" } }));
                 }
@@ -1880,6 +1885,38 @@ const DB = {
         } catch (e) {
             console.warn("Không thể đồng bộ giờ ăn lên Firestore:", e);
             return { ok: false, reason: e.message || "sync_error", error: e };
+        }
+    },
+
+    async savePushWorkerUrlToCloud(workerUrl, timeoutMs = 5000) {
+        const cleanUrl = String(workerUrl || "").trim().replace(/\/+$/, "");
+        this.set(CONFIG.STORAGE_KEYS.PUSH_WORKER_URL, cleanUrl);
+        if (!this.firestore || !this.isCloudReady) {
+            return { ok: false, reason: "cloud_not_ready" };
+        }
+        try {
+            await Promise.race([
+                this.firestore.collection("app_cache").doc("meal_deadlines").set({
+                    pushWorkerUrl: cleanUrl,
+                    updatedAt: Date.now()
+                }, { merge: true }),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("PUSH_CONFIG_SYNC_TIMEOUT")), timeoutMs))
+            ]);
+            return { ok: true, workerUrl: cleanUrl };
+        } catch (e) {
+            console.warn("Không thể đồng bộ link Push Worker lên Firestore:", e);
+            return { ok: false, reason: e.message || "sync_error", error: e };
+        }
+    },
+
+    async getFirebaseIdToken() {
+        if (!this.auth || !this.auth.currentUser || typeof this.auth.currentUser.getIdToken !== "function") {
+            return null;
+        }
+        try {
+            return await this.auth.currentUser.getIdToken();
+        } catch (e) {
+            return null;
         }
     },
 

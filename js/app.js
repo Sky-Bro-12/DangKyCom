@@ -41,6 +41,22 @@ const App = {
     init() {
         console.log("Khởi động ứng dụng Hệ Thống Đăng Ký Cơm...");
 
+        // Nếu được mở từ thông báo đẩy nền (?chatRoom=...), chuẩn bị mở đúng nhóm chat
+        try {
+            const params = new URLSearchParams(window.location.search || "");
+            const requestedRoom = params.get("chatRoom");
+            if (requestedRoom && typeof ChatService !== "undefined" && ChatService.ROOMS[requestedRoom]) {
+                this.activeChatRoomId = requestedRoom;
+                if (typeof window.history !== "undefined" && typeof window.history.replaceState === "function") {
+                    const cleanUrl = `${window.location.pathname}${window.location.hash || "#chat"}`;
+                    window.history.replaceState(null, "", cleanUrl);
+                }
+            }
+        } catch (e) {}
+
+        // Đăng ký Service Worker nhận Web Push nền khi tắt trang web
+        this.initServiceWorkerAndBackgroundPush();
+
         // Khởi tạo ngày mặc định
         this.activeMealDate = TimeSimulator.getTodayString();
         this.activeAdminDate = TimeSimulator.getTodayString();
@@ -77,8 +93,13 @@ const App = {
                 this.chatPushAlerts = [];
                 this.notifiedChatMessageIds.clear();
                 this.isChatPushMinimized = false;
-            } else if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureChatPushSyncStarted === "function") {
-                DB.ensureChatPushSyncStarted();
+            } else {
+                if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureChatPushSyncStarted === "function") {
+                    DB.ensureChatPushSyncStarted();
+                }
+                if (typeof NotificationService !== "undefined" && NotificationService.getPermission() === "granted") {
+                    NotificationService.subscribeBackgroundPushAsync().catch(() => {});
+                }
             }
             this.handleRouting();
             this.renderEarlyMealPushNotifications();
@@ -100,6 +121,9 @@ const App = {
         // Lắng nghe dữ liệu đồng bộ từ Google Cloud Firestore (cập nhật thông minh tránh gián đoạn thao tác)
         window.addEventListener("cloud-data-updated", (e) => {
             const col = e && e.detail ? e.detail.collection : null;
+            if (col === "meal_deadlines" && typeof NotificationService !== "undefined" && NotificationService.getPermission() === "granted" && AuthService.getCurrentUser()) {
+                NotificationService.subscribeBackgroundPushAsync().catch(() => {});
+            }
             if (col === "registrations" || col === "members") {
                 this.renderEarlyMealPushNotifications();
             }
@@ -2861,11 +2885,105 @@ handleBulkGenerateAccounts() {
     async enableBrowserNotifications() {
     const perm = await NotificationService.requestPermission();
     if (perm === "granted") {
-        this.showToast("🔔 Đã bật thông báo thành công! Bạn sẽ nhận được nhắc nhở khi sắp đến hạn khóa đăng ký cơm.", "success");
-        NotificationService.showBrowserNotification("🍚 Hệ Thống Đăng Ký Cơm", "Đã bật nhận thông báo nhắc nhở thành công trên thiết bị này!");
+        let bgMsg = "";
+        if (typeof NotificationService.subscribeBackgroundPushAsync === "function" && NotificationService.isBackgroundPushConfigured()) {
+            const subRes = await NotificationService.subscribeBackgroundPushAsync();
+            if (subRes && subRes.success) {
+                bgMsg = " Bạn sẽ nhận được tin nhắn ngay cả khi đóng hẳn trang web!";
+            }
+        }
+        this.showToast(`🔔 Đã bật thông báo thành công!${bgMsg || " Bạn sẽ nhận được nhắc nhở & tin nhắn mới."}`, "success");
+        NotificationService.showBrowserNotification("🍚 Hệ Thống Đăng Ký Cơm", "Đã bật nhận thông báo thành công trên thiết bị này!");
         this.refreshCurrentView();
+        this.renderChatPushNotifications();
     } else {
         this.showToast("Trình duyệt đã từ chối quyền thông báo. Vui lòng cho phép quyền thông báo trong cài đặt trình duyệt.", "warning");
+    }
+},
+
+initServiceWorkerAndBackgroundPush() {
+    if (typeof NotificationService === "undefined") return;
+    if (typeof NotificationService.registerServiceWorker === "function") {
+        NotificationService.registerServiceWorker().then(() => {
+            if (NotificationService.getPermission() === "granted" && AuthService.getCurrentUser()) {
+                NotificationService.subscribeBackgroundPushAsync().catch(() => {});
+            }
+        });
+    }
+    if (typeof navigator !== "undefined" && navigator.serviceWorker && typeof navigator.serviceWorker.addEventListener === "function") {
+        navigator.serviceWorker.addEventListener("message", (event) => {
+            const data = event && event.data ? event.data : null;
+            if (data && data.type === "OPEN_CHAT_ROOM" && data.roomId) {
+                this.openChatRoomFromPush(data.roomId);
+            }
+        });
+    }
+},
+
+showPushWorkerConfigModal() {
+    if (!AuthService.isAdmin()) return;
+    const input = document.getElementById("pushWorkerUrlInput");
+    const statusEl = document.getElementById("pushWorkerTestStatus");
+    if (input) {
+        input.value = (typeof NotificationService !== "undefined" ? NotificationService.getPushWorkerUrl() : "") || "";
+    }
+    if (statusEl) {
+        statusEl.textContent = input && input.value
+            ? "Đã có link Worker. Anh có thể bấm Kiểm tra kết nối hoặc cập nhật link mới."
+            : "Chưa có link Cloudflare Worker. Dán link workers.dev sau khi deploy file push-worker.js.";
+    }
+    const modalEl = document.getElementById("pushWorkerConfigModal");
+    if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+},
+
+async testPushWorkerConnection() {
+    const input = document.getElementById("pushWorkerUrlInput");
+    const statusEl = document.getElementById("pushWorkerTestStatus");
+    const cleanUrl = String(input ? input.value : "").trim().replace(/\/+$/, "");
+    if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://localhost")) {
+        if (statusEl) statusEl.innerHTML = `<span class="text-danger fw-bold">❌ Link phải bắt đầu bằng https://</span>`;
+        return;
+    }
+    if (statusEl) statusEl.innerHTML = `<span class="text-info">⏳ Đang kiểm tra kết nối Worker...</span>`;
+    try {
+        const res = await fetch(`${cleanUrl}/health`);
+        const json = await res.json();
+        if (res.ok && json.ok && json.configured) {
+            if (statusEl) statusEl.innerHTML = `<span class="text-success fw-bold">✅ Worker hoạt động tốt & đã cấu hình đủ PUSH_SUBS + VAPID keys!</span>`;
+        } else if (res.ok && json.ok) {
+            if (statusEl) statusEl.innerHTML = `<span class="text-warning fw-bold">⚠️ Đã nối tới Worker nhưng thiếu biến PUSH_SUBS hoặc VAPID keys trên Cloudflare.</span>`;
+        } else {
+            if (statusEl) statusEl.innerHTML = `<span class="text-danger fw-bold">❌ Worker trả về lỗi HTTP ${res.status}.</span>`;
+        }
+    } catch (e) {
+        if (statusEl) statusEl.innerHTML = `<span class="text-danger fw-bold">❌ Không thể kết nối Worker: ${this.escapeHtml(e.message)}</span>`;
+    }
+},
+
+async handleSavePushWorkerConfig() {
+    if (!AuthService.isAdmin()) return;
+    const input = document.getElementById("pushWorkerUrlInput");
+    const cleanUrl = String(input ? input.value : "").trim().replace(/\/+$/, "");
+    if (cleanUrl && !cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://localhost")) {
+        this.showToast("Link Cloudflare Worker phải bắt đầu bằng https://", "warning");
+        return;
+    }
+
+    const res = await DB.savePushWorkerUrlToCloud(cleanUrl);
+    if (res.ok || !DB.isCloudReady) {
+        this.showToast(cleanUrl ? "✅ Đã lưu & đồng bộ link Cloudflare Push Worker cho mọi thành viên!" : "Đã xóa cấu hình Push Worker.", "success");
+        const modalEl = document.getElementById("pushWorkerConfigModal");
+        if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+            const modal = bootstrap.Modal.getInstance(modalEl);
+            if (modal) modal.hide();
+        }
+        if (cleanUrl && typeof NotificationService !== "undefined" && NotificationService.getPermission() === "granted") {
+            NotificationService.subscribeBackgroundPushAsync().catch(() => {});
+        }
+    } else {
+        this.showToast("Không thể lưu cấu hình Push Worker lên Cloud!", "danger");
     }
 },
 
@@ -3688,6 +3806,11 @@ renderChatView() {
     if (notifBtn && notifBtn.classList && typeof NotificationService !== "undefined") {
         const perm = NotificationService.getPermission();
         notifBtn.classList.toggle("d-none", perm !== "default" && perm !== "prompt");
+    }
+
+    const setupBtn = document.getElementById("chatPushSetupBtn");
+    if (setupBtn && setupBtn.classList) {
+        setupBtn.classList.toggle("d-none", !AuthService.isAdmin());
     }
 
     this.renderChatRoomSidebar();

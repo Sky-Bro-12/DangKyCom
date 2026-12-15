@@ -102,7 +102,9 @@ const CONFIG = {
         CURRENT_USER: "meal_app_current_user",
         MEAL_DEADLINES: "meal_app_meal_deadlines",
         MEAL_TIMES: "meal_app_meal_times",
-        CHAT_MESSAGES: "meal_app_chat_messages"
+        CHAT_MESSAGES: "meal_app_chat_messages",
+        PUSH_WORKER_URL: "meal_app_push_worker_url",
+        PUSH_DEVICE_ID: "meal_app_push_device_id"
     }
 };
 
