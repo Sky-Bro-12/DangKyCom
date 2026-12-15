@@ -160,6 +160,9 @@ const AuthService = {
             if (typeof DB.stopOwnMemberSync === "function") {
                 DB.stopOwnMemberSync();
             }
+            if (typeof DB.stopChatRoomSync === "function") {
+                DB.stopChatRoomSync();
+            }
             if (DB.isCloudReady && DB.auth) {
                 DB.remove(CONFIG.STORAGE_KEYS.USERS);
             }

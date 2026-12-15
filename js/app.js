@@ -31,6 +31,9 @@ const App = {
     pendingDeleteMemberId: null,
     adminMemberSearchName: "",
     adminMemberSearchDept: "",
+    activeChatRoomId: "general",
+    chatSyncErrorMessage: "",
+    isChatParticipantsOpen: false,
 
     init() {
         console.log("Khởi động ứng dụng Hệ Thống Đăng Ký Cơm...");
@@ -83,7 +86,20 @@ const App = {
             if (col === "registrations" || col === "members") {
                 this.renderEarlyMealPushNotifications();
             }
+            if (col === "chat_messages") {
+                if (this.currentView === "chat") {
+                    const roomId = e && e.detail ? e.detail.roomId : null;
+                    if (!roomId || roomId === this.activeChatRoomId) {
+                        this.renderChatMessages(true);
+                    }
+                }
+                return;
+            }
             if (col === "members" && AuthService.isMember()) {
+                if (this.currentView === "chat") {
+                    this.renderChatParticipantsPanel();
+                    return;
+                }
                 this.refreshCurrentView();
                 return;
             }
@@ -115,6 +131,8 @@ const App = {
             }
             if (this.currentView === "public-stats") {
                 this.renderPublicStats(this.activePublicStatsDate);
+            } else if (this.currentView === "chat") {
+                this.renderChatMessages(false);
             }
         });
 
@@ -136,6 +154,9 @@ const App = {
             }
             if (this.currentView === "public-stats") {
                 this.renderPublicStats(this.activePublicStatsDate);
+            } else if (this.currentView === "chat") {
+                this.chatSyncErrorMessage = "";
+                this.renderChatView();
             }
         });
 
@@ -199,6 +220,10 @@ const App = {
         if (viewName !== "public-stats") {
             this.stopPublicStatsAutoRefresh();
         }
+        // Dừng lắng nghe phòng chat nếu rời khỏi chat
+        if (viewName !== "chat" && typeof DB !== "undefined" && typeof DB.stopChatRoomSync === "function") {
+            DB.stopChatRoomSync();
+        }
 
         const mainContainer = document.querySelector("main.container");
         if (mainContainer && mainContainer.classList) {
@@ -261,6 +286,9 @@ const App = {
                 break;
             case "admin-accounts":
                 this.renderAdminAccounts();
+                break;
+            case "chat":
+                this.renderChatView();
                 break;
         }
     },
@@ -329,6 +357,11 @@ const App = {
                         📊 Thống kê chung
                     </a>
                 </li>
+                <li class="nav-item">
+                    <a class="nav-link ${this.currentView === "chat" ? "active" : ""}" href="#chat">
+                        💬 Trò chuyện
+                    </a>
+                </li>
             `;
         } else if (AuthService.isAdmin()) {
             navLinksHtml = `
@@ -370,6 +403,11 @@ const App = {
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "admin-accounts" ? "active" : ""}" href="#admin-accounts">
                         🔑 Cấp tài khoản
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link ${this.currentView === "chat" ? "active" : ""}" href="#chat">
+                        💬 Trò chuyện
                     </a>
                 </li>
             `;
@@ -3589,6 +3627,249 @@ showToast(message, type = "success") {
     toastEl.addEventListener("hidden.bs.toast", () => {
         toastEl.remove();
     });
+},
+
+// ==========================================
+// 10. TRANG TRÒ CHUYỆN NỘI BỘ (3 NHÓM CÓ ADMIN)
+// ==========================================
+goBackFromChat() {
+    window.location.hash = AuthService.isAdmin() ? "#admin-meals" : "#meal-register";
+},
+
+renderChatView() {
+    if (typeof ChatService === "undefined") return;
+    const accessibleRooms = ChatService.getAccessibleRooms();
+    if (accessibleRooms.length === 0) {
+        window.location.hash = "#login";
+        return;
+    }
+    if (!ChatService.canAccessRoom(this.activeChatRoomId)) {
+        this.activeChatRoomId = ChatService.getDefaultRoomId();
+    }
+
+    this.renderChatRoomSidebar();
+    this.renderChatRoomHeader();
+    this.renderChatParticipantsPanel();
+
+    if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureChatRoomSyncStarted === "function") {
+        DB.ensureChatRoomSyncStarted(this.activeChatRoomId, (err) => {
+            const code = err && err.code ? err.code : "";
+            if (code === "permission-denied") {
+                this.chatSyncErrorMessage = "Chưa bật quyền đọc nhóm trò chuyện trên Cloud Firestore Rules. Vui lòng báo Admin Publish file firestore.rules mới!";
+            } else {
+                this.chatSyncErrorMessage = "Kết nối phòng trò chuyện đang tạm gián đoạn.";
+            }
+            this.renderChatMessages(false);
+        });
+    }
+
+    this.renderChatMessages(true);
+},
+
+selectChatRoom(roomId) {
+    if (typeof ChatService === "undefined") return;
+    if (!ChatService.canAccessRoom(roomId)) {
+        this.showToast("Bạn không thuộc nhóm trò chuyện này!", "warning");
+        this.activeChatRoomId = ChatService.getDefaultRoomId();
+    } else {
+        this.activeChatRoomId = roomId;
+    }
+    this.chatSyncErrorMessage = "";
+    this.isChatParticipantsOpen = false;
+    const panel = document.getElementById("chatParticipantsPanel");
+    if (panel && panel.classList) panel.classList.add("d-none");
+
+    this.renderChatView();
+},
+
+renderChatRoomSidebar() {
+    const sidebar = document.getElementById("chatRoomsSidebar");
+    const countBadge = document.getElementById("chatAccessibleRoomsCount");
+    const rooms = ChatService.getAccessibleRooms();
+    if (countBadge) countBadge.textContent = `${rooms.length} nhóm`;
+    if (!sidebar) return;
+
+    sidebar.innerHTML = rooms.map(room => {
+        const isActive = room.id === this.activeChatRoomId;
+        const participants = ChatService.getRoomParticipants(room.id);
+        return `
+            <button type="button"
+                class="btn ${isActive ? "btn-success text-white shadow-sm" : "btn-outline-secondary text-dark bg-white"} chat-room-btn p-3"
+                onclick="App.selectChatRoom('${room.id}')">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="fw-bold">${room.icon} ${this.escapeHtml(room.name)}</span>
+                    <span class="badge ${isActive ? "bg-light text-success" : room.badgeClass}">${participants.length} người</span>
+                </div>
+                <div class="small ${isActive ? "text-white-50" : "text-muted"}">${this.escapeHtml(room.subtitle)}</div>
+            </button>
+        `;
+    }).join("");
+},
+
+renderChatRoomHeader() {
+    const room = ChatService.getRoomInfo(this.activeChatRoomId);
+    const participants = ChatService.getRoomParticipants(room.id);
+    const titleEl = document.getElementById("chatRoomTitle");
+    const roleBadgeEl = document.getElementById("chatRoomRoleBadge");
+    const subEl = document.getElementById("chatRoomSubtitle");
+    const countEl = document.getElementById("chatParticipantsCountBadge");
+
+    if (titleEl) titleEl.textContent = `${room.icon} ${room.name}`;
+    if (roleBadgeEl) {
+        roleBadgeEl.className = `badge ${room.badgeClass}`;
+        roleBadgeEl.textContent = room.roleSummary;
+    }
+    if (subEl) subEl.textContent = room.subtitle;
+    if (countEl) countEl.textContent = String(participants.length);
+},
+
+toggleChatParticipantsPanel() {
+    this.isChatParticipantsOpen = !this.isChatParticipantsOpen;
+    const panel = document.getElementById("chatParticipantsPanel");
+    if (panel && panel.classList) {
+        panel.classList.toggle("d-none", !this.isChatParticipantsOpen);
+    }
+    if (this.isChatParticipantsOpen) {
+        this.renderChatParticipantsPanel();
+    }
+},
+
+renderChatParticipantsPanel() {
+    const listEl = document.getElementById("chatParticipantsList");
+    const countEl = document.getElementById("chatParticipantsCountBadge");
+    const participants = ChatService.getRoomParticipants(this.activeChatRoomId);
+    if (countEl) countEl.textContent = String(participants.length);
+    if (!listEl) return;
+
+    listEl.innerHTML = participants.map(p => {
+        const nickText = p.nickname ? ` (${this.escapeHtml(p.nickname)})` : "";
+        const lockText = p.isActive ? "" : " 🔒";
+        return `
+            <span class="badge ${p.roleInfo.badgeClass} py-1 px-2">
+                ${p.roleInfo.icon} ${this.escapeHtml(p.fullName)}${nickText}${lockText}
+            </span>
+        `;
+    }).join("");
+},
+
+renderChatMessages(scrollToBottom = true) {
+    const listEl = document.getElementById("chatMessagesList");
+    const errEl = document.getElementById("chatErrorAlert");
+    if (errEl) {
+        let notice = this.chatSyncErrorMessage || "";
+        if (!notice && typeof DB !== "undefined" && typeof DB.isBrowserOnline === "function" && !DB.isBrowserOnline()) {
+            notice = "📵 Thiết bị đang mất kết nối mạng. Bạn có thể xem tin nhắn đã tải trước đó, nhưng chưa thể gửi tin nhắn mới.";
+        }
+        if (notice) {
+            errEl.textContent = notice;
+            if (errEl.classList) errEl.classList.remove("d-none");
+        } else {
+            errEl.textContent = "";
+            if (errEl.classList) errEl.classList.add("d-none");
+        }
+    }
+    if (!listEl) return;
+
+    const messages = ChatService.getMessages(this.activeChatRoomId);
+    if (messages.length === 0) {
+        listEl.innerHTML = `
+            <div class="text-center text-muted my-auto py-5">
+                <div class="fs-3 mb-2">💬</div>
+                <div>Chưa có tin nhắn nào trong nhóm này. Hãy gửi lời chào đầu tiên!</div>
+            </div>
+        `;
+        return;
+    }
+
+    const myKey = ChatService.getSenderKey();
+    const isAdmin = AuthService.isAdmin();
+
+    listEl.innerHTML = messages.map(m => {
+        const isOwn = m.senderKey === myKey;
+        const roleInfo = getRoleInfo(m.senderRole);
+        const nickPart = m.senderNickname ? ` (${this.escapeHtml(m.senderNickname)})` : "";
+        const timeText = this.formatChatTimestamp(m.createdAt);
+        const canDelete = isAdmin || isOwn;
+        const deleteBtn = canDelete
+            ? `<button type="button" class="btn btn-link btn-sm p-0 ms-2 text-danger text-decoration-none" title="Xóa tin nhắn" onclick="App.handleDeleteChatMessage('${this.escapeHtml(m.id)}')">🗑️</button>`
+            : "";
+
+        return `
+            <div class="chat-msg-row ${isOwn ? "own" : "other"}">
+                <div class="small text-muted mb-1 d-flex align-items-center gap-1 flex-wrap">
+                    <span class="badge ${roleInfo.badgeClass}" style="font-size: 0.7rem;">${roleInfo.icon} ${this.escapeHtml(roleInfo.label)}</span>
+                    <strong class="text-dark">${this.escapeHtml(m.senderName)}${nickPart}</strong>
+                    <span>• ${timeText}</span>
+                    ${deleteBtn}
+                </div>
+                <div class="chat-bubble">${this.escapeHtml(m.text)}</div>
+            </div>
+        `;
+    }).join("");
+
+    if (scrollToBottom) {
+        listEl.scrollTop = listEl.scrollHeight;
+    }
+},
+
+formatChatTimestamp(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    if (Number.isNaN(d.getTime())) return "";
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mi = String(d.getMinutes()).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    return `${hh}:${mi} ${dd}/${mm}`;
+},
+
+handleChatInputKeydown(event) {
+    if (event && event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        this.handleSendChatMessage();
+    }
+},
+
+async handleSendChatMessage() {
+    const input = document.getElementById("chatMessageInput");
+    const sendBtn = document.getElementById("chatSendBtn");
+    const text = input ? input.value : "";
+    if (!String(text || "").trim()) {
+        if (input && typeof input.focus === "function") input.focus();
+        return;
+    }
+
+    const originalHtml = sendBtn ? sendBtn.innerHTML : "📤 Gửi";
+    if (sendBtn) {
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = "⏳ Đang gửi...";
+    }
+
+    try {
+        const res = await ChatService.sendMessageAsync(this.activeChatRoomId, text);
+        if (res.success) {
+            if (input) input.value = "";
+            this.chatSyncErrorMessage = "";
+            this.renderChatMessages(true);
+            if (input && typeof input.focus === "function") input.focus();
+        } else {
+            this.showToast(res.message || "Không thể gửi tin nhắn!", "danger");
+        }
+    } finally {
+        if (sendBtn) {
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = originalHtml;
+        }
+    }
+},
+
+async handleDeleteChatMessage(messageId) {
+    const res = await ChatService.deleteMessageAsync(this.activeChatRoomId, messageId);
+    if (res.success) {
+        this.renderChatMessages(false);
+        this.showToast(res.message, "success");
+    } else {
+        this.showToast(res.message || "Không thể xóa tin nhắn!", "danger");
+    }
 }
 };
 

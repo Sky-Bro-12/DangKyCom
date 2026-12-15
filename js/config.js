@@ -101,7 +101,8 @@ const CONFIG = {
         HISTORIES: "meal_app_histories",
         CURRENT_USER: "meal_app_current_user",
         MEAL_DEADLINES: "meal_app_meal_deadlines",
-        MEAL_TIMES: "meal_app_meal_times"
+        MEAL_TIMES: "meal_app_meal_times",
+        CHAT_MESSAGES: "meal_app_chat_messages"
     }
 };
 

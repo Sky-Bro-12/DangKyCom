@@ -14,6 +14,8 @@ const DB = {
     adminMembersUnsub: null,
     ownMemberUnsub: null,
     ownMemberSyncId: null,
+    chatRoomUnsub: null,
+    activeChatSyncRoomId: null,
     isCloudReady: false,
     unsubscribers: [],
     syncedCollections: new Set(),
@@ -623,6 +625,129 @@ const DB = {
         this.ownMemberUnsub = null;
         this.ownMemberSyncId = null;
         this.syncedCollections.delete("own_member");
+    },
+
+    ensureChatRoomSyncStarted(roomId, onError = null) {
+        if (!this.firestore || !this.isCloudReady || !roomId) return;
+        if (this.auth && !this.auth.currentUser) return;
+        if (this.chatRoomUnsub && this.activeChatSyncRoomId === roomId) return;
+
+        this.stopChatRoomSync();
+        this.activeChatSyncRoomId = roomId;
+
+        const msgQuery = this.firestore
+            .collection("chat_rooms")
+            .doc(roomId)
+            .collection("messages")
+            .orderBy("createdAt", "desc")
+            .limit(100);
+
+        this.chatRoomUnsub = msgQuery.onSnapshot(snapshot => {
+            const messages = [];
+            snapshot.forEach(doc => {
+                const data = doc.data();
+                if (data) messages.push({ ...data, id: data.id || doc.id });
+            });
+            messages.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+
+            if (typeof ChatService !== "undefined") {
+                ChatService.saveRoomMessagesLocal(roomId, messages);
+            } else {
+                const allMap = this.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
+                allMap[roomId] = messages;
+                this.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap);
+            }
+
+            if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "chat_messages", roomId } }));
+            }
+        }, err => {
+            console.warn(`Lỗi lắng nghe phòng chat [${roomId}]:`, err);
+            const code = err && err.code ? err.code : "";
+            if (typeof onError === "function") {
+                onError(err);
+            } else if (code !== "permission-denied") {
+                this.handleCloudListenerError(`chat_${roomId}`, err);
+            }
+        });
+        this.unsubscribers.push(this.chatRoomUnsub);
+    },
+
+    stopChatRoomSync() {
+        if (typeof this.chatRoomUnsub === "function") {
+            try {
+                this.chatRoomUnsub();
+            } catch (e) {}
+            this.unsubscribers = this.unsubscribers.filter(unsub => unsub !== this.chatRoomUnsub);
+        }
+        this.chatRoomUnsub = null;
+        this.activeChatSyncRoomId = null;
+    },
+
+    async sendChatMessageToCloud(roomId, msgObj) {
+        if (!this.firestore || !this.isCloudReady) {
+            return { ok: false, reason: "cloud_not_ready" };
+        }
+        if (!this.isBrowserOnline()) {
+            return {
+                ok: false,
+                reason: "offline",
+                message: "Thiết bị đang mất kết nối mạng. Không thể gửi tin nhắn!"
+            };
+        }
+        try {
+            await this.firestore
+                .collection("chat_rooms")
+                .doc(roomId)
+                .collection("messages")
+                .doc(String(msgObj.id))
+                .set(msgObj);
+            return { ok: true };
+        } catch (err) {
+            console.warn("Lỗi gửi tin nhắn lên Firestore:", err);
+            const code = err && err.code ? err.code : "";
+            if (code === "permission-denied") {
+                return {
+                    ok: false,
+                    reason: "permission-denied",
+                    message: "Chưa được cấp quyền nhắn tin trên Cloud Firestore Rules. Vui lòng báo Admin Publish file firestore.rules mới!"
+                };
+            }
+            return {
+                ok: false,
+                reason: code || "cloud_error",
+                message: "Không thể gửi tin nhắn lên máy chủ lúc này. Vui lòng thử lại!"
+            };
+        }
+    },
+
+    async deleteChatMessageFromCloud(roomId, messageId) {
+        if (!this.firestore || !this.isCloudReady) {
+            return { ok: false, reason: "cloud_not_ready" };
+        }
+        if (!this.isBrowserOnline()) {
+            return {
+                ok: false,
+                reason: "offline",
+                message: "Thiết bị đang mất kết nối mạng. Không thể xóa tin nhắn!"
+            };
+        }
+        try {
+            await this.firestore
+                .collection("chat_rooms")
+                .doc(roomId)
+                .collection("messages")
+                .doc(String(messageId))
+                .delete();
+            return { ok: true };
+        } catch (err) {
+            console.warn("Lỗi xóa tin nhắn trên Firestore:", err);
+            return {
+                ok: false,
+                reason: (err && err.code) || "cloud_error",
+                message: "Không thể xóa tin nhắn trên máy chủ!"
+            };
+        }
     },
 
     async updateOwnMemberNicknameInCloud(memberId, nickname) {

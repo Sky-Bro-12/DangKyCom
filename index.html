@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261215-4">
+    <link rel="stylesheet" href="css/style.css?v=20261215-5">
 </head>
 
 <body>
@@ -1200,6 +1200,84 @@
                 </div>
         </section>
 
+        <!-- 10. MÀN HÌNH TRÒ CHUYỆN NỘI BỘ (3 NHÓM: CHUNG, DỰ TU, CHA/THẦY - ĐỀU CÓ ADMIN) -->
+        <section id="view-chat" class="app-view d-none">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                <div>
+                    <h2 class="fw-bold text-dark mb-1">💬 TRÒ CHUYỆN NỘI BỘ</h2>
+                    <p class="text-muted small mb-0">Nhắn tin trao đổi trực tiếp theo nhóm. Quản trị viên (Admin) luôn có mặt trong cả 3 nhóm.</p>
+                </div>
+                <div>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="App.goBackFromChat()">
+                        ⬅️ Quay lại
+                    </button>
+                </div>
+            </div>
+
+            <div class="row g-3">
+                <!-- Cột trái: Danh sách nhóm trò chuyện -->
+                <div class="col-lg-4">
+                    <div class="card shadow-sm h-100">
+                        <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center">
+                            <span>📌 Các Nhóm Của Bạn</span>
+                            <span class="badge bg-light text-dark" id="chatAccessibleRoomsCount">0 nhóm</span>
+                        </div>
+                        <div class="card-body p-2 d-flex flex-column gap-2" id="chatRoomsSidebar">
+                            <!-- Render động bởi app.js -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cột phải: Khung nhắn tin nhóm -->
+                <div class="col-lg-8">
+                    <div class="card shadow-sm">
+                        <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <h5 class="fw-bold mb-0 text-dark" id="chatRoomTitle">🌐 Nhóm Chung</h5>
+                                    <span class="badge bg-success" id="chatRoomRoleBadge">🛡️ Admin + Tất cả</span>
+                                </div>
+                                <div class="small text-muted mt-1" id="chatRoomSubtitle">Tất cả mọi người (Admin, Cha/Thầy, Dự tu)</div>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <button type="button" class="btn btn-outline-primary btn-sm" onclick="App.toggleChatParticipantsPanel()">
+                                    👥 Thành viên nhóm (<span id="chatParticipantsCountBadge">0</span>)
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Danh sách thành viên thuộc nhóm hiện tại (luôn có Admin) -->
+                        <div id="chatParticipantsPanel" class="border-bottom bg-light px-3 py-2 d-none chat-participants-box">
+                            <div class="small fw-bold text-secondary mb-2">Danh sách tài khoản trong nhóm này:</div>
+                            <div id="chatParticipantsList" class="d-flex flex-wrap gap-1"></div>
+                        </div>
+
+                        <!-- Cảnh báo lỗi / mất mạng phòng chat -->
+                        <div id="chatErrorAlert" class="alert alert-warning rounded-0 mb-0 py-2 px-3 small d-none" role="alert"></div>
+
+                        <!-- Danh sách tin nhắn -->
+                        <div id="chatMessagesList" class="chat-messages-box">
+                            <!-- Render động bởi app.js -->
+                        </div>
+
+                        <!-- Khung soạn tin nhắn -->
+                        <div class="card-footer bg-white p-3">
+                            <form id="chatMessageForm" onsubmit="event.preventDefault(); App.handleSendChatMessage();">
+                                <div class="input-group">
+                                    <textarea id="chatMessageInput" class="form-control" rows="2" maxlength="1000"
+                                        placeholder="Nhập tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)"
+                                        onkeydown="App.handleChatInputKeydown(event)"></textarea>
+                                    <button type="submit" id="chatSendBtn" class="btn btn-success fw-bold px-4">
+                                        📤 Gửi
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
     </main>
 
     <!-- MODAL HƯỚNG DẪN KẾT NỐI FIREBASE CLOUD -->
@@ -1533,17 +1611,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261215-4"></script>
-    <script src="js/firebase-config.js?v=20261215-4"></script>
-    <script src="js/timeSimulator.js?v=20261215-4"></script>
-    <script src="js/db.js?v=20261215-4"></script>
-    <script src="js/auth.js?v=20261215-4"></script>
-    <script src="js/notificationService.js?v=20261215-4"></script>
-    <script src="js/mealService.js?v=20261215-4"></script>
-    <script src="js/adminService.js?v=20261215-4"></script>
-    <script src="js/memberService.js?v=20261215-4"></script>
-    <script src="js/scheduler.js?v=20261215-4"></script>
-    <script src="js/app.js?v=20261215-4"></script>
+    <script src="js/config.js?v=20261215-5"></script>
+    <script src="js/firebase-config.js?v=20261215-5"></script>
+    <script src="js/timeSimulator.js?v=20261215-5"></script>
+    <script src="js/db.js?v=20261215-5"></script>
+    <script src="js/auth.js?v=20261215-5"></script>
+    <script src="js/notificationService.js?v=20261215-5"></script>
+    <script src="js/mealService.js?v=20261215-5"></script>
+    <script src="js/adminService.js?v=20261215-5"></script>
+    <script src="js/memberService.js?v=20261215-5"></script>
+    <script src="js/chatService.js?v=20261215-5"></script>
+    <script src="js/scheduler.js?v=20261215-5"></script>
+    <script src="js/app.js?v=20261215-5"></script>
 </body>
 
 </html>

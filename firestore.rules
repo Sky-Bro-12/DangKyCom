@@ -32,6 +32,22 @@ service cloud.firestore {
       return memberId != null && memberDoc(memberId).data.isActive == true;
     }
 
+    function isPriestRole() {
+      return authMemberId() != null &&
+        (memberDoc(authMemberId()).data.role in ['Cha', 'Cha/Thầy', 'Cha/thay', 'Cha/Thay', 'priest', 'Priest']);
+    }
+
+    function canAccessChatRoom(roomId) {
+      return isAdmin() || (
+        isProvisionedUser() &&
+        authMemberId() != null && (
+          roomId == 'general' ||
+          (roomId == 'priests' && isPriestRole()) ||
+          (roomId == 'dutu' && !isPriestRole())
+        )
+      );
+    }
+
     // Danh sách thành viên rút gọn & cấu hình giờ ăn/khóa cho trang QR công khai
     match /app_cache/{docId} {
       allow read: if true;
@@ -96,6 +112,25 @@ service cloud.firestore {
     match /histories/{historyDocId} {
       allow read: if isAdmin() || isProvisionedUser();
       allow write: if isAdmin();
+    }
+
+    // Trò chuyện nội bộ (3 nhóm: general, dutu, priests; Admin luôn ở trong cả 3 nhóm)
+    match /chat_rooms/{roomId}/messages/{messageId} {
+      allow read: if canAccessChatRoom(roomId);
+      allow create: if canAccessChatRoom(roomId) &&
+        request.resource.data.roomId == roomId &&
+        request.resource.data.text is string &&
+        request.resource.data.text.size() >= 1 &&
+        request.resource.data.text.size() <= 1000 &&
+        request.resource.data.createdAt is number &&
+        (
+          (isAdmin() && request.resource.data.senderKey == 'admin') ||
+          (!isAdmin() && request.resource.data.senderKey == ('member_' + string(authMemberId())))
+        );
+      allow delete: if isAdmin() || (
+        canAccessChatRoom(roomId) &&
+        resource.data.senderKey == ('member_' + string(authMemberId()))
+      );
     }
   }
 }
