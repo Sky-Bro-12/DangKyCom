@@ -1659,6 +1659,49 @@ async handleMeasureCloudStorage(btnEl) {
         const pctDisplay = pct < 0.01 && res.totalBytes > 0 ? "< 0.01" : pct.toFixed(2);
         const barWidth = Math.max(pct, res.totalBytes > 0 ? 1 : 0);
         const b = res.breakdown;
+        const bw = res.bandwidth || null;
+
+        let bandwidthHtml = "";
+        if (bw) {
+            const devStats = bw.deviceMonthStats || { month: "", totalBytes: 0, chatBytes: 0, otherBytes: 0 };
+            const monthParts = String(devStats.month || "").split("-");
+            const monthLabel = monthParts.length === 2 ? `${monthParts[1]}/${monthParts[0]}` : "tháng này";
+            const estMb = (bw.estTotalCommunityBytes / (1024 * 1024)).toFixed(2);
+            const bwPct = Math.min(100, (bw.estTotalCommunityBytes / bw.quotaBytes) * 100);
+            const bwPctDisplay = bwPct < 0.01 && bw.estTotalCommunityBytes > 0 ? "< 0.01" : bwPct.toFixed(2);
+            const bwBarWidth = Math.max(bwPct, bw.estTotalCommunityBytes > 0 ? 1 : 0);
+
+            bandwidthHtml = `
+                <div class="p-3 rounded border bg-light mb-3">
+                    <div class="d-flex justify-content-between align-items-end mb-2">
+                        <div>
+                            <div class="small text-muted fw-bold text-uppercase">📡 Băng thông tải ra ước tính cả cộng đoàn (Tháng ${monthLabel})</div>
+                            <div class="fs-4 fw-bold text-info-emphasis">${this.formatStorageBytes(bw.estTotalCommunityBytes)} <span class="fs-6 text-muted fw-normal">/ 10.240 MB (10 GiB/tháng)</span></div>
+                        </div>
+                        <span class="badge bg-info text-dark fs-6">${bwPctDisplay}% (${estMb} MB)</span>
+                    </div>
+                    <div class="progress mb-2" style="height: 12px;">
+                        <div class="progress-bar ${bwPct > 80 ? "bg-danger" : (bwPct > 50 ? "bg-warning" : "bg-info")}" role="progressbar" style="width: ${bwBarWidth}%;"></div>
+                    </div>
+                    <div class="row g-2 small">
+                        <div class="col-md-6">
+                            <div class="p-2 bg-white rounded border">
+                                <div class="text-muted">💻 Đã tải về máy này (tháng ${monthLabel}):</div>
+                                <div class="fw-bold text-dark">${this.formatStorageBytes(devStats.totalBytes)} <span class="text-muted fw-normal">(Chat/ảnh: ${this.formatStorageBytes(devStats.chatBytes)})</span></div>
+                                ${res.scanDownloadBytes > 0 ? `<div class="text-muted">Riêng lần bấm đo này tải: <strong>${this.formatStorageBytes(res.scanDownloadBytes)}</strong></div>` : ""}
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="p-2 bg-white rounded border">
+                                <div class="text-muted">👥 Ước tính chia theo ${bw.activeParticipants.total} tài khoản (${bw.daysInMonthSoFar} ngày):</div>
+                                <div class="fw-bold text-dark">Chat/ảnh nhóm: ~${this.formatStorageBytes(bw.estChatCommunityBytes)}</div>
+                                <div class="fw-bold text-dark">Đồng bộ cơm hằng ngày: ~${this.formatStorageBytes(bw.estMealCommunityBytes)}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
 
         const sourceBadge = res.source === "cloud"
             ? '<span class="badge bg-success">☁️ Đã đo trực tiếp từ Cloud Firestore</span>'
@@ -1675,7 +1718,7 @@ async handleMeasureCloudStorage(btnEl) {
                 <div class="p-3 rounded border bg-light mb-3">
                     <div class="d-flex justify-content-between align-items-end mb-2">
                         <div>
-                            <div class="small text-muted fw-bold text-uppercase">Tổng dung lượng đang sử dụng</div>
+                            <div class="small text-muted fw-bold text-uppercase">📦 Tổng dung lượng lưu trữ đang sử dụng</div>
                             <div class="fs-3 fw-bold text-primary">${this.formatStorageBytes(res.totalBytes)} <span class="fs-6 text-muted fw-normal">/ 1.024 MB (1 GiB)</span></div>
                         </div>
                         <span class="badge bg-primary fs-6">${pctDisplay}% (${totalMb} MB)</span>
@@ -1687,6 +1730,8 @@ async handleMeasureCloudStorage(btnEl) {
                         Còn trống khoảng <strong>${(1024 - parseFloat(totalMb)).toFixed(2)} MB</strong> trên gói Firebase Spark miễn phí.
                     </div>
                 </div>
+
+                ${bandwidthHtml}
 
                 <div class="table-responsive mb-3">
                     <table class="table table-bordered table-sm align-middle mb-0">
@@ -1724,7 +1769,7 @@ async handleMeasureCloudStorage(btnEl) {
 
                 <div class="small text-muted">
                     💾 Bộ nhớ tạm trên trình duyệt máy này: <strong>${this.formatStorageBytes(res.localBytes)}</strong> / ~5 MB.<br>
-                    ℹ️ Số liệu trên là kích thước dữ liệu & metadata tài liệu (chưa tính index hệ thống của Google).
+                    ℹ️ Dung lượng là kích thước dữ liệu & metadata tài liệu (chưa tính index hệ thống của Google); băng thông trên máy này được đo từ dữ liệu tải thực tế, còn số cộng đoàn là mức ước tính theo số thành viên.
                 </div>
             `;
         }

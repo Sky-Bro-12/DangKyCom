@@ -38,6 +38,7 @@ const DB = {
     PENDING_REGS_KEY: "meal_app_pending_registrations",
     LAST_AUTO_CLEANUP_KEY: "meal_app_last_auto_cleanup_date",
     LAST_CLOUD_SYNC_AT_KEY: "meal_app_last_cloud_sync_at",
+    MONTHLY_EGRESS_KEY: "meal_app_monthly_egress_stats",
 
     // ==========================================
     // 1. TẦNG BỘ NHỚ ĐỆM CỤC BỘ (LOCAL CACHE)
@@ -431,6 +432,7 @@ const DB = {
             }
 
             if (doc.exists && doc.data() && Array.isArray(doc.data().items)) {
+                this.trackCloudEgressBytes("other", this.estimateFirestoreDocBytes("app_cache/members_bundle", doc.data()));
                 this.syncedCollections.add("members");
                 this.recordLastCloudSync();
                 if (typeof AuthService !== "undefined" && AuthService.isAdmin() && this.isAdminMembersSyncActive && this.syncedCollections.has("admin_members")) {
@@ -473,6 +475,7 @@ const DB = {
 
                 this.syncedCollections.add("registrations");
                 this.recordLastCloudSync();
+                this.trackSnapshotEgress("registrations", snapshot, "other");
 
                 const cloudTodayPlus = [];
                 snapshot.forEach(doc => cloudTodayPlus.push(doc.data()));
@@ -494,6 +497,7 @@ const DB = {
         // 4. Lắng nghe cấu hình giờ ăn & giờ khóa bữa ăn (1 doc duy nhất) để đồng bộ ngay sang mọi thiết bị
         const deadlinesUnsub = this.firestore.collection("app_cache").doc("meal_deadlines").onSnapshot(doc => {
             if (doc.exists && doc.data()) {
+                this.trackCloudEgressBytes("other", this.estimateFirestoreDocBytes("app_cache/meal_deadlines", doc.data()));
                 const data = doc.data();
                 let updated = false;
 
@@ -656,6 +660,7 @@ const DB = {
             .limit(100);
 
         this.chatRoomUnsub = msgQuery.onSnapshot(snapshot => {
+            this.trackSnapshotEgress(`chat_rooms/${roomId}/messages`, snapshot, "chat");
             const messages = [];
             snapshot.forEach(doc => {
                 const data = doc.data();
@@ -740,6 +745,7 @@ const DB = {
                 }
                 const doc = snapshot.docs[0];
                 const latestMsg = { ...doc.data(), id: doc.data().id || doc.id };
+                this.trackCloudEgressBytes("chat", this.estimateFirestoreDocBytes(`chat_rooms/${roomId}/messages/${doc.id}`, latestMsg));
                 const prevId = this.chatPushLatestIds[roomId];
                 const isFirstSnapshot = !this.chatPushInitializedRooms.has(roomId);
                 this.chatPushInitializedRooms.add(roomId);
@@ -1527,6 +1533,96 @@ const DB = {
         return total;
     },
 
+    getCurrentMonthString() {
+        const now = typeof TimeSimulator !== "undefined" ? TimeSimulator.now() : new Date();
+        return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    },
+
+    getMonthlyEgressStats() {
+        const currentMonth = this.getCurrentMonthString();
+        const fallback = { month: currentMonth, totalBytes: 0, chatBytes: 0, otherBytes: 0 };
+        const stored = this.get(this.MONTHLY_EGRESS_KEY, null);
+        if (!stored || stored.month !== currentMonth) {
+            return fallback;
+        }
+        return {
+            month: currentMonth,
+            totalBytes: Number(stored.totalBytes) || 0,
+            chatBytes: Number(stored.chatBytes) || 0,
+            otherBytes: Number(stored.otherBytes) || 0
+        };
+    },
+
+    trackCloudEgressBytes(category, bytes) {
+        const amount = Number(bytes) || 0;
+        if (amount <= 0) return;
+        const stats = this.getMonthlyEgressStats();
+        stats.totalBytes += amount;
+        if (category === "chat") {
+            stats.chatBytes += amount;
+        } else {
+            stats.otherBytes += amount;
+        }
+        this.set(this.MONTHLY_EGRESS_KEY, stats);
+    },
+
+    trackSnapshotEgress(colPath, snapshot, category = "other") {
+        if (!snapshot) return;
+        let bytes = 0;
+        if (typeof snapshot.docChanges === "function") {
+            const changes = snapshot.docChanges();
+            if (Array.isArray(changes)) {
+                changes.forEach(change => {
+                    if (change && (change.type === "added" || change.type === "modified") && change.doc) {
+                        bytes += this.estimateFirestoreDocBytes(`${colPath}/${change.doc.id}`, change.doc.data());
+                    }
+                });
+            }
+        } else if (typeof snapshot.forEach === "function") {
+            snapshot.forEach(doc => {
+                bytes += this.estimateFirestoreDocBytes(`${colPath}/${doc.id}`, doc.data());
+            });
+        }
+        if (bytes > 0) {
+            this.trackCloudEgressBytes(category, bytes);
+        }
+    },
+
+    buildBandwidthEstimate({ activeMembers, chatByRoom, memberBundleBytes, regBytes }) {
+        const activeCount = Array.isArray(activeMembers) ? activeMembers.length : 0;
+        const priestCount = Array.isArray(activeMembers)
+            ? activeMembers.filter(m => typeof normalizeMemberRole === "function" && normalizeMemberRole(m.role) === CONFIG.ROLES.PRIEST).length
+            : 0;
+        const dutuCount = Math.max(0, activeCount - priestCount);
+
+        const gBytes = (chatByRoom.general && chatByRoom.general.bytes) || 0;
+        const dBytes = (chatByRoom.dutu && chatByRoom.dutu.bytes) || 0;
+        const pBytes = (chatByRoom.priests && chatByRoom.priests.bytes) || 0;
+
+        // Ước tính băng thông chat toàn cộng đoàn = mỗi tin nhắn/ảnh được các thành viên trong nhóm đó tải xem
+        const estChatCommunityBytes =
+            (gBytes * (activeCount + 1)) +
+            (dBytes * (dutuCount + 1)) +
+            (pBytes * (priestCount + 1));
+
+        const now = typeof TimeSimulator !== "undefined" ? TimeSimulator.now() : new Date();
+        const daysInMonthSoFar = Math.max(1, now.getDate());
+        // Ước tính đồng bộ suất ăn hàng ngày: ~2 lần mở/ngày mỗi thành viên (gói thành viên + suất hôm nay)
+        const dailySyncPayload = Math.max(12 * 1024, Math.min(memberBundleBytes || 0, 25 * 1024) + Math.min(regBytes || 0, 20 * 1024));
+        const estMealCommunityBytes = (activeCount + 1) * dailySyncPayload * 2 * daysInMonthSoFar;
+        const estTotalCommunityBytes = estChatCommunityBytes + estMealCommunityBytes;
+
+        return {
+            quotaBytes: 10 * 1024 * 1024 * 1024, // 10 GiB / tháng
+            deviceMonthStats: this.getMonthlyEgressStats(),
+            activeParticipants: { total: activeCount + 1, dutu: dutuCount + 1, priests: priestCount + 1 },
+            daysInMonthSoFar,
+            estChatCommunityBytes,
+            estMealCommunityBytes,
+            estTotalCommunityBytes
+        };
+    },
+
     async measureCloudStorageUsage() {
         const localBytes = this.measureLocalStorageBytes();
         const chatRooms = (typeof ChatService !== "undefined" && ChatService.ROOMS)
@@ -1543,19 +1639,29 @@ const DB = {
             let chatImageCount = 0;
             let chatBytes = 0;
             let chatImageBytes = 0;
+            const chatByRoom = {};
 
             chatRooms.forEach(rId => {
                 const arr = (typeof ChatService !== "undefined" && ChatService.memoryMessagesByRoom && Array.isArray(ChatService.memoryMessagesByRoom[rId]))
                     ? ChatService.memoryMessagesByRoom[rId]
                     : (Array.isArray(chatMap[rId]) ? chatMap[rId] : []);
+                let rBytes = 0;
+                let rImgCount = 0;
+                let rImgBytes = 0;
                 arr.forEach(m => {
                     chatCount++;
-                    chatBytes += this.estimateFirestoreDocBytes(`chat_rooms/${rId}/messages/${m.id || chatCount}`, m);
+                    const b = this.estimateFirestoreDocBytes(`chat_rooms/${rId}/messages/${m.id || chatCount}`, m);
+                    chatBytes += b;
+                    rBytes += b;
                     if (m.imageData) {
                         chatImageCount++;
-                        chatImageBytes += this.getUtf8ByteLength(m.imageData);
+                        rImgCount++;
+                        const ib = this.getUtf8ByteLength(m.imageData);
+                        chatImageBytes += ib;
+                        rImgBytes += ib;
                     }
                 });
+                chatByRoom[rId] = { count: arr.length, bytes: rBytes, imageCount: rImgCount, imageBytes: rImgBytes };
             });
 
             const memberBytes = members.reduce((s, m, i) => s + this.estimateFirestoreDocBytes(`members/member_${m.id || i}`, m), 0);
@@ -1563,16 +1669,24 @@ const DB = {
             const regBytes = regs.reduce((s, r, i) => s + this.estimateFirestoreDocBytes(`registrations/${this.getRegistrationDocKey(r) || i}`, r), 0);
             const histBytes = hists.reduce((s, h, i) => s + this.estimateFirestoreDocBytes(`histories/${h.id || i}`, h), 0);
             const totalBytes = memberBytes + userBytes + regBytes + histBytes + chatBytes;
+            const activeMembers = members.filter(m => m.isActive !== false);
 
             return {
                 success: true,
                 source: "local",
                 totalBytes,
+                scanDownloadBytes: 0,
                 quotaBytes: 1024 * 1024 * 1024,
                 totalDocs: members.length + users.length + regs.length + hists.length + chatCount,
                 localBytes,
+                bandwidth: this.buildBandwidthEstimate({
+                    activeMembers,
+                    chatByRoom,
+                    memberBundleBytes: memberBytes,
+                    regBytes
+                }),
                 breakdown: {
-                    chat: { count: chatCount, imageCount: chatImageCount, imageBytes: chatImageBytes, bytes: chatBytes },
+                    chat: { count: chatCount, imageCount: chatImageCount, imageBytes: chatImageBytes, bytes: chatBytes, byRoom: chatByRoom },
                     registrations: { count: regs.length, bytes: regBytes },
                     histories: { count: hists.length, bytes: histBytes },
                     accountsAndConfig: { count: members.length + users.length, bytes: memberBytes + userBytes }
@@ -1612,22 +1726,43 @@ const DB = {
             const regStat = sumSnap("registrations", regsSnap);
             const histStat = sumSnap("histories", histsSnap);
 
+            const cloudActiveMembers = [];
+            if (membersSnap && typeof membersSnap.forEach === "function") {
+                membersSnap.forEach(doc => {
+                    const data = doc.data();
+                    if (data && data.isActive !== false) cloudActiveMembers.push(data);
+                });
+            }
+
             let chatCount = 0;
             let chatImageCount = 0;
             let chatBytes = 0;
             let chatImageBytes = 0;
+            const chatByRoom = {};
             chatSnaps.forEach((snap, idx) => {
                 const rId = chatRooms[idx];
-                if (!snap || typeof snap.forEach !== "function") return;
-                snap.forEach(doc => {
-                    const data = doc.data() || {};
-                    chatCount++;
-                    chatBytes += this.estimateFirestoreDocBytes(`chat_rooms/${rId}/messages/${doc.id}`, data);
-                    if (data.imageData) {
-                        chatImageCount++;
-                        chatImageBytes += this.getUtf8ByteLength(data.imageData);
-                    }
-                });
+                let rCount = 0;
+                let rBytes = 0;
+                let rImgCount = 0;
+                let rImgBytes = 0;
+                if (snap && typeof snap.forEach === "function") {
+                    snap.forEach(doc => {
+                        const data = doc.data() || {};
+                        rCount++;
+                        chatCount++;
+                        const b = this.estimateFirestoreDocBytes(`chat_rooms/${rId}/messages/${doc.id}`, data);
+                        chatBytes += b;
+                        rBytes += b;
+                        if (data.imageData) {
+                            chatImageCount++;
+                            rImgCount++;
+                            const ib = this.getUtf8ByteLength(data.imageData);
+                            chatImageBytes += ib;
+                            rImgBytes += ib;
+                        }
+                    });
+                }
+                chatByRoom[rId] = { count: rCount, bytes: rBytes, imageCount: rImgCount, imageBytes: rImgBytes };
             });
 
             const accountsCount = memStat.count + usrStat.count + linkStat.count + cacheStat.count;
@@ -1635,15 +1770,26 @@ const DB = {
             const totalDocs = accountsCount + regStat.count + histStat.count + chatCount;
             const totalBytes = accountsBytes + regStat.bytes + histStat.bytes + chatBytes;
 
+            // Ghi nhận băng thông thực tế đã tải cho chính lần đo này
+            this.trackCloudEgressBytes("chat", chatBytes);
+            this.trackCloudEgressBytes("other", totalBytes - chatBytes);
+
             return {
                 success: true,
                 source: "cloud",
                 totalBytes,
+                scanDownloadBytes: totalBytes,
                 quotaBytes: 1024 * 1024 * 1024,
                 totalDocs,
                 localBytes,
+                bandwidth: this.buildBandwidthEstimate({
+                    activeMembers: cloudActiveMembers,
+                    chatByRoom,
+                    memberBundleBytes: memStat.bytes,
+                    regBytes: regStat.bytes
+                }),
                 breakdown: {
-                    chat: { count: chatCount, imageCount: chatImageCount, imageBytes: chatImageBytes, bytes: chatBytes },
+                    chat: { count: chatCount, imageCount: chatImageCount, imageBytes: chatImageBytes, bytes: chatBytes, byRoom: chatByRoom },
                     registrations: regStat,
                     histories: histStat,
                     accountsAndConfig: { count: accountsCount, bytes: accountsBytes }
