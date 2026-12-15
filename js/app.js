@@ -1724,7 +1724,7 @@ async handleMeasureCloudStorage(btnEl) {
 
                 <div class="small text-muted">
                     💾 Bộ nhớ tạm trên trình duyệt máy này: <strong>${this.formatStorageBytes(res.localBytes)}</strong> / ~5 MB.<br>
-                    ℹ️ Số liệu trên là kích thước dữ liệu & metadata tài liệu (chưa tính index hệ thống của Google). Nút này chỉ đo khi anh bấm vào, bình thường không tự chạy nên <strong>tốn 0 lượt đọc</strong>.
+                    ℹ️ Số liệu trên là kích thước dữ liệu & metadata tài liệu (chưa tính index hệ thống của Google).
                 </div>
             `;
         }
