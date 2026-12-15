@@ -34,6 +34,7 @@ const App = {
     activeChatRoomId: "general",
     chatSyncErrorMessage: "",
     isChatParticipantsOpen: false,
+    pendingChatImageData: "",
     chatPushAlerts: [],
     notifiedChatMessageIds: new Set(),
     isChatPushMinimized: false,
@@ -3888,6 +3889,12 @@ renderChatMessages(scrollToBottom = true) {
             ? `<button type="button" class="btn btn-link btn-sm p-0 ms-2 text-danger text-decoration-none" title="Xóa tin nhắn" onclick="App.handleDeleteChatMessage('${this.escapeHtml(m.id)}')">🗑️</button>`
             : "";
 
+        const hasValidImage = Boolean(m.imageData && ChatService.validateImageDataUrl(m.imageData));
+        const imageHtml = hasValidImage
+            ? `<img src="${m.imageData}" class="chat-msg-image img-fluid ${m.text ? "mb-2" : ""}" alt="Hình ảnh đính kèm" onclick="App.showChatImagePreviewModal(this.src)">`
+            : "";
+        const textHtml = m.text ? `<div>${this.escapeHtml(m.text)}</div>` : "";
+
         return `
             <div class="chat-msg-row ${isOwn ? "own" : "other"}">
                 <div class="small text-muted mb-1 d-flex align-items-center gap-1 flex-wrap">
@@ -3896,7 +3903,7 @@ renderChatMessages(scrollToBottom = true) {
                     <span>• ${timeText}</span>
                     ${deleteBtn}
                 </div>
-                <div class="chat-bubble">${this.escapeHtml(m.text)}</div>
+                <div class="chat-bubble">${imageHtml}${textHtml}</div>
             </div>
         `;
     }).join("");
@@ -3923,11 +3930,76 @@ handleChatInputKeydown(event) {
     }
 },
 
+async handleChatImageSelected(inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0] ? inputEl.files[0] : null;
+    if (!file) return;
+    await this.attachCompressedChatImage(file);
+    if (inputEl) inputEl.value = "";
+},
+
+async handleChatPaste(event) {
+    const items = event && event.clipboardData ? event.clipboardData.items : null;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+        if (items[i] && items[i].type && items[i].type.startsWith("image/")) {
+            const file = items[i].getAsFile();
+            if (file) {
+                event.preventDefault();
+                await this.attachCompressedChatImage(file);
+                break;
+            }
+        }
+    }
+},
+
+async attachCompressedChatImage(file) {
+    if (typeof ChatService === "undefined" || typeof ChatService.compressImageFile !== "function") return;
+    const res = await ChatService.compressImageFile(file);
+    if (!res.success) {
+        this.showToast(res.message || "Không thể xử lý hình ảnh!", "warning");
+        return;
+    }
+    this.pendingChatImageData = res.dataUrl;
+
+    const previewBox = document.getElementById("chatImagePreviewBox");
+    const thumbEl = document.getElementById("chatPendingImageThumb");
+    const infoEl = document.getElementById("chatPendingImageInfo");
+    if (thumbEl) thumbEl.src = res.dataUrl;
+    if (infoEl) {
+        const kb = Math.max(1, Math.round((res.dataUrl.length * 0.75) / 1024));
+        infoEl.textContent = `${file.name || "Ảnh dán"} (~${kb} KB)`;
+    }
+    if (previewBox && previewBox.classList) previewBox.classList.remove("d-none");
+},
+
+clearPendingChatImage() {
+    this.pendingChatImageData = "";
+    const previewBox = document.getElementById("chatImagePreviewBox");
+    const thumbEl = document.getElementById("chatPendingImageThumb");
+    const fileInput = document.getElementById("chatImageInput");
+    if (thumbEl) thumbEl.src = "";
+    if (fileInput) fileInput.value = "";
+    if (previewBox && previewBox.classList) previewBox.classList.add("d-none");
+},
+
+showChatImagePreviewModal(src) {
+    if (!src) return;
+    const imgEl = document.getElementById("chatImageModalImg");
+    const dlEl = document.getElementById("chatImageModalDownload");
+    if (imgEl) imgEl.src = src;
+    if (dlEl) dlEl.href = src;
+    const modalEl = document.getElementById("chatImageViewerModal");
+    if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+},
+
 async handleSendChatMessage() {
     const input = document.getElementById("chatMessageInput");
     const sendBtn = document.getElementById("chatSendBtn");
     const text = input ? input.value : "";
-    if (!String(text || "").trim()) {
+    const pendingImage = this.pendingChatImageData || "";
+    if (!String(text || "").trim() && !pendingImage) {
         if (input && typeof input.focus === "function") input.focus();
         return;
     }
@@ -3939,9 +4011,10 @@ async handleSendChatMessage() {
     }
 
     try {
-        const res = await ChatService.sendMessageAsync(this.activeChatRoomId, text);
+        const res = await ChatService.sendMessageAsync(this.activeChatRoomId, text, pendingImage);
         if (res.success) {
             if (input) input.value = "";
+            this.clearPendingChatImage();
             this.chatSyncErrorMessage = "";
             this.renderChatMessages(true);
             if (input && typeof input.focus === "function") input.focus();
@@ -3968,6 +4041,9 @@ handleIncomingChatMessage(roomId, msg) {
     const roomInfo = ChatService.getRoomInfo(roomId);
     const isViewingSameRoom = this.currentView === "chat" && this.activeChatRoomId === roomId;
     const isPageHidden = typeof document !== "undefined" && Boolean(document.hidden);
+    const displayMsgText = (msg.text && msg.text.trim())
+        ? (msg.imageData ? `📷 [Ảnh] ${msg.text.trim()}` : msg.text.trim())
+        : (msg.imageData ? "📷 Đã gửi một hình ảnh" : "");
 
     // Phát thông báo trình duyệt + âm thanh khi ở màn hình khác hoặc thu nhỏ trình duyệt
     if (!isViewingSameRoom || isPageHidden) {
@@ -3976,7 +4052,7 @@ handleIncomingChatMessage(roomId, msg) {
                 const nickPart = msg.senderNickname ? ` (${msg.senderNickname})` : "";
                 NotificationService.showBrowserNotification(
                     `💬 ${roomInfo.name}: ${msg.senderName}${nickPart}`,
-                    String(msg.text || "").slice(0, 140),
+                    String(displayMsgText).slice(0, 140),
                     {
                         tag: `chat_msg_${msg.id}`,
                         onClick: () => App.openChatRoomFromPush(roomId)
@@ -3999,7 +4075,7 @@ handleIncomingChatMessage(roomId, msg) {
                 senderName: msg.senderName,
                 senderNickname: msg.senderNickname || "",
                 senderRole: msg.senderRole,
-                text: msg.text,
+                text: displayMsgText,
                 createdAt: msg.createdAt
             },
             ...this.chatPushAlerts.filter(a => a.id !== msg.id)

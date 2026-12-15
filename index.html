@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261215-8">
+    <link rel="stylesheet" href="css/style.css?v=20261215-9">
 </head>
 
 <body>
@@ -1267,13 +1267,32 @@
                             <!-- Render động bởi app.js -->
                         </div>
 
-                        <!-- Khung soạn tin nhắn -->
+                        <!-- Khung soạn tin nhắn & gửi hình ảnh -->
                         <div class="card-footer bg-white p-3">
+                            <div id="chatImagePreviewBox" class="chat-pending-image-bar d-none">
+                                <div class="d-flex align-items-center gap-2">
+                                    <img id="chatPendingImageThumb" src="" alt="Xem trước ảnh" class="chat-pending-thumb">
+                                    <div>
+                                        <div class="fw-bold small text-dark">Ảnh sẵn sàng gửi</div>
+                                        <div id="chatPendingImageInfo" class="small text-muted">-</div>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-outline-danger btn-sm" onclick="App.clearPendingChatImage()">
+                                    ✖️ Bỏ ảnh
+                                </button>
+                            </div>
+                            <input type="file" id="chatImageInput" accept="image/*" class="d-none" onchange="App.handleChatImageSelected(this)">
                             <form id="chatMessageForm" onsubmit="event.preventDefault(); App.handleSendChatMessage();">
                                 <div class="input-group">
+                                    <button type="button" id="chatPickImageBtn" class="btn btn-outline-secondary"
+                                        onclick="document.getElementById('chatImageInput').click()"
+                                        title="Chọn hoặc chụp hình ảnh để gửi vào nhóm">
+                                        🖼️ Ảnh
+                                    </button>
                                     <textarea id="chatMessageInput" class="form-control" rows="2" maxlength="1000"
-                                        placeholder="Nhập tin nhắn... (Enter để gửi, Shift+Enter xuống dòng)"
-                                        onkeydown="App.handleChatInputKeydown(event)"></textarea>
+                                        placeholder="Nhập tin nhắn hoặc dán ảnh (Ctrl+V)... (Enter để gửi, Shift+Enter xuống dòng)"
+                                        onkeydown="App.handleChatInputKeydown(event)"
+                                        onpaste="App.handleChatPaste(event)"></textarea>
                                     <button type="submit" id="chatSendBtn" class="btn btn-success fw-bold px-4">
                                         📤 Gửi
                                     </button>
@@ -1608,6 +1627,25 @@
         </div>
     </div>
 
+    <!-- MODAL XEM PHÓNG TO HÌNH ẢNH TRONG TRÒ CHUYỆN -->
+    <div class="modal fade" id="chatImageViewerModal" tabindex="-1" aria-labelledby="chatImageViewerModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content bg-dark text-white border-0 shadow">
+                <div class="modal-header border-secondary py-2">
+                    <h6 class="modal-title fw-bold mb-0" id="chatImageViewerModalLabel">🖼️ Xem Hình Ảnh</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center p-2 bg-black">
+                    <img id="chatImageModalImg" src="" alt="Hình ảnh phóng to" class="img-fluid rounded" style="max-height: 75vh;">
+                </div>
+                <div class="modal-footer border-secondary py-2">
+                    <a id="chatImageModalDownload" href="#" download="hinh-anh-tro-chuyen.jpg" class="btn btn-outline-light btn-sm">⬇️ Tải ảnh</a>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ========================================== -->
     <!-- SCRIPTS                                    -->
     <!-- ========================================== -->
@@ -1618,18 +1656,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261215-8"></script>
-    <script src="js/firebase-config.js?v=20261215-8"></script>
-    <script src="js/timeSimulator.js?v=20261215-8"></script>
-    <script src="js/db.js?v=20261215-8"></script>
-    <script src="js/auth.js?v=20261215-8"></script>
-    <script src="js/notificationService.js?v=20261215-8"></script>
-    <script src="js/mealService.js?v=20261215-8"></script>
-    <script src="js/adminService.js?v=20261215-8"></script>
-    <script src="js/memberService.js?v=20261215-8"></script>
-    <script src="js/chatService.js?v=20261215-8"></script>
-    <script src="js/scheduler.js?v=20261215-8"></script>
-    <script src="js/app.js?v=20261215-8"></script>
+    <script src="js/config.js?v=20261215-9"></script>
+    <script src="js/firebase-config.js?v=20261215-9"></script>
+    <script src="js/timeSimulator.js?v=20261215-9"></script>
+    <script src="js/db.js?v=20261215-9"></script>
+    <script src="js/auth.js?v=20261215-9"></script>
+    <script src="js/notificationService.js?v=20261215-9"></script>
+    <script src="js/mealService.js?v=20261215-9"></script>
+    <script src="js/adminService.js?v=20261215-9"></script>
+    <script src="js/memberService.js?v=20261215-9"></script>
+    <script src="js/chatService.js?v=20261215-9"></script>
+    <script src="js/scheduler.js?v=20261215-9"></script>
+    <script src="js/app.js?v=20261215-9"></script>
 </body>
 
 </html>

@@ -372,6 +372,17 @@ const NotificationService = {
         if (!idToken) return { ok: false, reason: "no_auth_token" };
 
         try {
+            const safeText = (msgObj && msgObj.text && msgObj.text.trim())
+                ? (msgObj.imageData ? `📷 [Ảnh] ${msgObj.text.trim()}` : msgObj.text.trim())
+                : (msgObj && msgObj.imageData ? "📷 Đã gửi một hình ảnh" : "");
+            const pushMsg = {
+                id: msgObj.id,
+                senderName: msgObj.senderName,
+                senderNickname: msgObj.senderNickname || "",
+                senderRole: msgObj.senderRole,
+                text: safeText,
+                createdAt: msgObj.createdAt
+            };
             const res = await fetch(`${this.getPushWorkerUrl()}/send-chat`, {
                 method: "POST",
                 headers: {
@@ -380,7 +391,7 @@ const NotificationService = {
                 },
                 body: JSON.stringify({
                     roomId,
-                    message: msgObj,
+                    message: pushMsg,
                     deviceId: this.getOrCreateDeviceId()
                 })
             });

@@ -3,6 +3,9 @@
  */
 
 const ChatService = {
+    memoryMessagesByRoom: {},
+    MAX_IMAGE_DATA_LENGTH: 350000,
+
     ROOMS: {
         general: {
             id: "general",
@@ -103,31 +106,148 @@ const ChatService = {
         return [adminParticipant, ...filtered];
     },
 
+    validateImageDataUrl(dataUrl) {
+        if (!dataUrl || typeof dataUrl !== "string") return false;
+        if (dataUrl.length > this.MAX_IMAGE_DATA_LENGTH) return false;
+        return /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(dataUrl);
+    },
+
+    async compressImageFile(file) {
+        if (!file || !file.type || !file.type.startsWith("image/")) {
+            return { success: false, message: "Vui lòng chọn file hình ảnh hợp lệ (JPG, PNG, WEBP...)!" };
+        }
+        if (file.size > 15 * 1024 * 1024) {
+            return { success: false, message: "Ảnh gốc quá lớn (tối đa 15 MB)!" };
+        }
+
+        const rawDataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("Không thể đọc file ảnh!"));
+            reader.readAsDataURL(file);
+        }).catch(() => "");
+
+        if (!rawDataUrl) {
+            return { success: false, message: "Không thể đọc nội dung file ảnh!" };
+        }
+
+        if (typeof Image === "undefined" || typeof document === "undefined" || typeof document.createElement !== "function") {
+            return this.validateImageDataUrl(rawDataUrl)
+                ? { success: true, dataUrl: rawDataUrl }
+                : { success: false, message: "Ảnh vượt quá dung lượng cho phép!" };
+        }
+
+        const img = await new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("Ảnh bị lỗi hoặc không được trình duyệt hỗ trợ!"));
+            image.src = rawDataUrl;
+        }).catch(() => null);
+
+        if (!img) {
+            return { success: false, message: "Không thể tải hình ảnh này!" };
+        }
+
+        const attemptCompress = (maxDim, quality) => {
+            let w = img.naturalWidth || img.width || 800;
+            let h = img.naturalHeight || img.height || 600;
+            if (w > maxDim || h > maxDim) {
+                if (w >= h) {
+                    h = Math.max(1, Math.round((h * maxDim) / w));
+                    w = maxDim;
+                } else {
+                    w = Math.max(1, Math.round((w * maxDim) / h));
+                    h = maxDim;
+                }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return "";
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            return canvas.toDataURL("image/jpeg", quality);
+        };
+
+        const presets = [
+            [960, 0.78],
+            [820, 0.68],
+            [720, 0.56],
+            [600, 0.45]
+        ];
+        for (const [maxDim, quality] of presets) {
+            const compressed = attemptCompress(maxDim, quality);
+            if (compressed && compressed.length <= 210000 && this.validateImageDataUrl(compressed)) {
+                return { success: true, dataUrl: compressed };
+            }
+        }
+
+        const fallback = attemptCompress(520, 0.38);
+        if (this.validateImageDataUrl(fallback)) {
+            return { success: true, dataUrl: fallback };
+        }
+        return { success: false, message: "Ảnh quá nặng sau khi nén. Vui lòng chọn ảnh khác nhỏ hơn!" };
+    },
+
     getMessages(roomId) {
         if (!roomId || !this.canAccessRoom(roomId)) return [];
+        const memList = this.memoryMessagesByRoom[roomId];
+        if (Array.isArray(memList)) {
+            return [...memList].sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+        }
         const allMap = DB.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
         const list = Array.isArray(allMap[roomId]) ? allMap[roomId] : [];
         return [...list].sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
     },
 
     saveRoomMessagesLocal(roomId, messages) {
-        const allMap = DB.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
-        allMap[roomId] = [...messages]
+        const sorted = [...messages]
             .sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0))
             .slice(-150);
-        DB.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap);
+        this.memoryMessagesByRoom[roomId] = sorted;
+
+        const allMap = DB.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
+        allMap[roomId] = sorted.slice(-40);
+        if (!DB.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap)) {
+            // Tránh đầy bộ nhớ localStorage khi có nhiều ảnh: chỉ giữ ảnh của 5 tin gần nhất trong localStorage
+            const compact = sorted.slice(-30).map((m, idx, arr) => {
+                if (m.imageData && idx < arr.length - 5) {
+                    const copy = { ...m };
+                    delete copy.imageData;
+                    if (!copy.text) copy.text = "📷 [Hình ảnh]";
+                    return copy;
+                }
+                return m;
+            });
+            allMap[roomId] = compact;
+            if (!DB.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap)) {
+                allMap[roomId] = compact.map(m => {
+                    if (!m.imageData) return m;
+                    const copy = { ...m };
+                    delete copy.imageData;
+                    if (!copy.text) copy.text = "📷 [Hình ảnh]";
+                    return copy;
+                });
+                DB.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap);
+            }
+        }
     },
 
     mergeIncomingMessageLocal(roomId, msgObj) {
         if (!roomId || !msgObj || !msgObj.id) return;
+        const memList = Array.isArray(this.memoryMessagesByRoom[roomId])
+            ? [...this.memoryMessagesByRoom[roomId]]
+            : null;
         const allMap = DB.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
-        const existing = Array.isArray(allMap[roomId]) ? allMap[roomId] : [];
+        const existing = memList || (Array.isArray(allMap[roomId]) ? allMap[roomId] : []);
         if (existing.some(m => m.id === msgObj.id)) return;
         existing.push(msgObj);
         this.saveRoomMessagesLocal(roomId, existing);
     },
 
-    async sendMessageAsync(roomId, rawText) {
+    async sendMessageAsync(roomId, rawText, rawImageData = "") {
         const currentUser = typeof AuthService !== "undefined" ? AuthService.getCurrentUser() : null;
         if (!currentUser) {
             return { success: false, message: "Vui lòng đăng nhập để nhắn tin!" };
@@ -137,11 +257,15 @@ const ChatService = {
         }
 
         const cleanText = String(rawText || "").trim();
-        if (!cleanText) {
-            return { success: false, message: "Vui lòng nhập nội dung tin nhắn!" };
+        const hasImage = Boolean(rawImageData && String(rawImageData).trim());
+        if (!cleanText && !hasImage) {
+            return { success: false, message: "Vui lòng nhập tin nhắn hoặc chọn hình ảnh để gửi!" };
         }
         if (cleanText.length > 1000) {
             return { success: false, message: "Tin nhắn tối đa 1000 ký tự!" };
+        }
+        if (hasImage && !this.validateImageDataUrl(rawImageData)) {
+            return { success: false, message: "Hình ảnh không hợp lệ hoặc vượt quá dung lượng cho phép!" };
         }
 
         const isAdmin = normalizeMemberRole(currentUser.role) === CONFIG.ROLES.ADMIN;
@@ -167,6 +291,9 @@ const ChatService = {
             text: cleanText,
             createdAt: Date.now()
         };
+        if (hasImage) {
+            msgObj.imageData = rawImageData;
+        }
 
         if (typeof DB !== "undefined" && typeof DB.isPublicCloudMode === "function" && DB.isPublicCloudMode() && !DB.isCloudReady) {
             return {
