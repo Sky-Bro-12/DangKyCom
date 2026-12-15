@@ -1314,6 +1314,13 @@ const DB = {
         }
 
         const cutoffDate = this.getHistoryRetentionCutoffDate(monthsBack);
+        const cutoffParts = cutoffDate.split("-");
+        const cutoffTimestamp = new Date(
+            parseInt(cutoffParts[0], 10),
+            parseInt(cutoffParts[1], 10) - 1,
+            parseInt(cutoffParts[2], 10),
+            0, 0, 0, 0
+        ).getTime();
         const todayStr = this.getSyncMinDateString(0);
         this.isCleaningOldHistory = true;
 
@@ -1333,6 +1340,33 @@ const DB = {
                 this.set(CONFIG.STORAGE_KEYS.HISTORIES, keptHistories);
             }
 
+            const chatRooms = (typeof ChatService !== "undefined" && ChatService.ROOMS)
+                ? Object.keys(ChatService.ROOMS)
+                : ["general", "dutu", "priests"];
+            let localRemovedChats = 0;
+            const chatMap = this.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
+            let chatMapChanged = false;
+            chatRooms.forEach(rId => {
+                const arr = Array.isArray(chatMap[rId]) ? chatMap[rId] : [];
+                const kept = arr.filter(m => !m.createdAt || Number(m.createdAt) >= cutoffTimestamp);
+                if (kept.length !== arr.length) {
+                    localRemovedChats += (arr.length - kept.length);
+                    chatMap[rId] = kept;
+                    chatMapChanged = true;
+                }
+                if (typeof ChatService !== "undefined" && ChatService.memoryMessagesByRoom && Array.isArray(ChatService.memoryMessagesByRoom[rId])) {
+                    const memArr = ChatService.memoryMessagesByRoom[rId];
+                    const memKept = memArr.filter(m => !m.createdAt || Number(m.createdAt) >= cutoffTimestamp);
+                    if (memKept.length !== memArr.length && !chatMapChanged) {
+                        localRemovedChats += (memArr.length - memKept.length);
+                    }
+                    ChatService.memoryMessagesByRoom[rId] = memKept;
+                }
+            });
+            if (chatMapChanged) {
+                this.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, chatMap);
+            }
+
             const pending = this.getPendingRegistrations();
             const keptPending = pending.filter(p => !p.mealDate || p.mealDate >= cutoffDate);
             if (keptPending.length !== pending.length) {
@@ -1346,14 +1380,20 @@ const DB = {
                 if (d < cutoffDate) this.loadedHistoryDates.delete(d);
             });
 
-            // 2. Nếu có kết nối Cloud Firestore -> truy vấn & xóa batch các bản ghi mealDate < cutoffDate
+            // 2. Nếu có kết nối Cloud Firestore -> truy vấn & xóa batch các bản ghi + tin nhắn/ảnh chat cũ hơn cutoff
             let cloudDeletedRegs = 0;
             let cloudDeletedHists = 0;
+            let cloudDeletedChats = 0;
 
             if (this.firestore && this.isCloudReady) {
-                const [regSnap, histSnap] = await Promise.all([
+                const [regSnap, histSnap, ...chatSnaps] = await Promise.all([
                     this.firestore.collection("registrations").where("mealDate", "<", cutoffDate).get(),
-                    this.firestore.collection("histories").where("mealDate", "<", cutoffDate).get()
+                    this.firestore.collection("histories").where("mealDate", "<", cutoffDate).get(),
+                    ...chatRooms.map(rId =>
+                        this.firestore.collection("chat_rooms").doc(rId).collection("messages")
+                            .where("createdAt", "<", cutoffTimestamp)
+                            .get()
+                    )
                 ]);
 
                 const deleteRefs = [];
@@ -1364,6 +1404,13 @@ const DB = {
                 histSnap.forEach(doc => {
                     cloudDeletedHists++;
                     deleteRefs.push(doc.ref);
+                });
+                chatSnaps.forEach(snap => {
+                    if (!snap || typeof snap.forEach !== "function") return;
+                    snap.forEach(doc => {
+                        cloudDeletedChats++;
+                        deleteRefs.push(doc.ref);
+                    });
                 });
 
                 if (deleteRefs.length > 0) {
@@ -1387,10 +1434,14 @@ const DB = {
 
             const deletedRegistrations = (this.firestore && this.isCloudReady) ? cloudDeletedRegs : localRemovedRegs;
             const deletedHistories = (this.firestore && this.isCloudReady) ? cloudDeletedHists : localRemovedHists;
-            const totalDeleted = deletedRegistrations + deletedHistories;
+            const deletedChatMessages = (this.firestore && this.isCloudReady) ? cloudDeletedChats : localRemovedChats;
+            const totalDeleted = deletedRegistrations + deletedHistories + deletedChatMessages;
 
             if ((totalDeleted > 0 || localRemovedRegs > 0 || localRemovedHists > 0) && typeof window !== "undefined" && window.dispatchEvent) {
                 window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "registrations" } }));
+            }
+            if (deletedChatMessages > 0 && typeof window !== "undefined" && window.dispatchEvent) {
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "chat_messages" } }));
             }
 
             return {
@@ -1398,6 +1449,7 @@ const DB = {
                 cutoffDate,
                 deletedRegistrations,
                 deletedHistories,
+                deletedChatMessages,
                 totalDeleted,
                 cloudSynced: Boolean(this.firestore && this.isCloudReady)
             };
@@ -1408,6 +1460,7 @@ const DB = {
                 cutoffDate,
                 deletedRegistrations: 0,
                 deletedHistories: 0,
+                deletedChatMessages: 0,
                 totalDeleted: 0,
                 error: e,
                 message: "Không thể dọn dữ liệu trên Cloud lúc này. Vui lòng thử lại sau!"

@@ -1596,7 +1596,7 @@ async handleCleanupOldHistory(btnEl) {
     const parts = cutoff.split("-");
     const cutoffDisplay = parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : cutoff;
 
-    if (!confirm(`Xác nhận dọn dẹp toàn bộ lịch sử đăng ký cơm và nhật ký can thiệp cũ hơn 1 tháng (trước ngày ${cutoffDisplay}) của tất cả thành viên?\n\nDữ liệu từ ngày ${cutoffDisplay} trở về sau vẫn được giữ nguyên.`)) {
+    if (!confirm(`Xác nhận dọn dẹp toàn bộ lịch sử đăng ký cơm, nhật ký can thiệp và tin nhắn/ảnh trò chuyện cũ hơn 1 tháng (trước ngày ${cutoffDisplay})?\n\nDữ liệu từ ngày ${cutoffDisplay} trở về sau vẫn được giữ nguyên.`)) {
         return;
     }
 
@@ -1617,7 +1617,7 @@ async handleCleanupOldHistory(btnEl) {
             this.showToast(`ℹ️ Không có dữ liệu nào cũ hơn 1 tháng (trước ngày ${cutoffDisplay}) cần xóa.`, "info");
         } else {
             this.showToast(
-                `✅ Đã xóa ${res.deletedRegistrations} bản ghi đăng ký cơm và ${res.deletedHistories} log can thiệp cũ hơn 1 tháng (trước ${cutoffDisplay})!`,
+                `✅ Đã xóa ${res.deletedRegistrations} bản ghi đăng ký cơm, ${res.deletedHistories} log can thiệp và ${res.deletedChatMessages || 0} tin nhắn/ảnh trò chuyện cũ hơn 1 tháng (trước ${cutoffDisplay})!`,
                 "success"
             );
             this.refreshCurrentView();
