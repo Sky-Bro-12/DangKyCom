@@ -377,7 +377,13 @@ const App = {
         const lockedNavBadge = (currentMember && !currentMember.isActive)
             ? '<span class="badge bg-danger ms-1">🔒 Đã khóa</span>'
             : "";
-        const roleBadge = `<span class="badge ${roleInfo.badgeClass} ms-2">${roleInfo.icon} ${roleInfo.label}</span>${lockedNavBadge}`;
+        const nicknameNavBadge = (currentMember && currentMember.nickname)
+            ? `<span class="badge bg-light text-dark ms-2">🏷️ ${this.escapeHtml(currentMember.nickname)}</span>`
+            : "";
+        const ownNicknameBtn = currentMember
+            ? `<button type="button" class="btn btn-sm btn-outline-light me-2" onclick="App.showOwnNicknameModal()" title="Xem hoặc sửa biệt danh của bạn">🏷️ Biệt danh</button>`
+            : "";
+        const roleBadge = `<span class="badge ${roleInfo.badgeClass} ms-2">${roleInfo.icon} ${roleInfo.label}</span>${lockedNavBadge}${nicknameNavBadge}`;
 
         userNavInfo.innerHTML = `
             <div class="d-flex align-items-center text-white">
@@ -385,6 +391,7 @@ const App = {
                     Xin chào, <strong>${this.escapeHtml(currentUser.fullName || currentUser.userName)}</strong>
                     ${roleBadge}
                 </span>
+                ${ownNicknameBtn}
                 <button class="btn btn-sm btn-outline-light" onclick="App.handleLogout()">
                     Đăng xuất
                 </button>
@@ -508,6 +515,7 @@ const App = {
         }
 
         document.getElementById("memberDisplayName").textContent = member.fullName;
+        this.updateMemberNicknameDisplay(member);
 
         // Render thông báo nhắc nhở (chỉ hiển thị khi tài khoản đang hoạt động)
         const reminders = isAccountLocked ? [] : MealService.getReminders(member.id, this.activeMealDate);
@@ -2972,8 +2980,12 @@ renderAdminMembers() {
     const deptQuery = this.normalizeSearchText(this.adminMemberSearchDept);
 
     const members = allMembers.filter(m => {
-        if (nameQuery && !this.normalizeSearchText(m.fullName).includes(nameQuery)) {
-            return false;
+        if (nameQuery) {
+            const matchName = this.normalizeSearchText(m.fullName).includes(nameQuery);
+            const matchNickname = this.normalizeSearchText(m.nickname || "").includes(nameQuery);
+            if (!matchName && !matchNickname) {
+                return false;
+            }
         }
         if (deptQuery && !this.normalizeSearchText(m.department).includes(deptQuery)) {
             return false;
@@ -2992,12 +3004,12 @@ renderAdminMembers() {
     if (!tbody) return;
 
     if (allMembers.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Chưa có thành viên nào trong hệ thống.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">Chưa có thành viên nào trong hệ thống.</td></tr>`;
         return;
     }
 
     if (members.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Không tìm thấy thành viên nào phù hợp với từ khóa tìm kiếm.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-4">Không tìm thấy thành viên nào phù hợp với từ khóa tìm kiếm.</td></tr>`;
         return;
     }
 
@@ -3008,6 +3020,9 @@ renderAdminMembers() {
                 </td>
                 <td class="text-start">
                     <span class="fw-bold text-dark">${this.escapeHtml(m.fullName)}</span>
+                </td>
+                <td class="text-center">
+                    ${m.nickname ? `<span class="badge bg-info bg-opacity-10 text-dark border border-info">${this.escapeHtml(m.nickname)}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
                 <td class="text-center">
                     <span class="badge ${m.roleInfo.badgeClass}">${m.roleInfo.icon} ${this.escapeHtml(m.roleInfo.label)}</span>
@@ -3052,12 +3067,14 @@ renderAdminMembers() {
 
 handleAddMember() {
     const nameInput = document.getElementById("newMemberFullName");
+    const nicknameInput = document.getElementById("newMemberNickname");
     const roleSelect = document.getElementById("newMemberRole");
     const deptInput = document.getElementById("newMemberDepartment");
     const userInput = document.getElementById("newMemberUsername");
     const passInput = document.getElementById("newMemberPassword");
 
     const fullName = nameInput ? nameInput.value.trim() : "";
+    const nickname = nicknameInput ? nicknameInput.value.trim() : "";
     const role = roleSelect ? roleSelect.value.trim() : "";
     const department = deptInput ? deptInput.value.trim() : "";
     const userName = userInput ? userInput.value.trim() : "";
@@ -3077,6 +3094,7 @@ handleAddMember() {
 
     const result = MemberService.addMember({
         fullName,
+        nickname,
         role,
         department,
         userName,
@@ -3086,6 +3104,7 @@ handleAddMember() {
     if (result.success) {
         this.showToast(result.message, "success");
         if (nameInput) nameInput.value = "";
+        if (nicknameInput) nicknameInput.value = "";
         if (roleSelect) roleSelect.value = "";
         if (deptInput) deptInput.value = "";
         if (userInput) userInput.value = "";
@@ -3109,6 +3128,8 @@ showEditMemberModal(memberId) {
     document.getElementById("editMemberId").value = member.id;
     document.getElementById("editMemberCode").value = member.code ? `#${member.code}` : `#${member.id}`;
     document.getElementById("editMemberFullName").value = member.fullName || "";
+    const editNicknameEl = document.getElementById("editMemberNickname");
+    if (editNicknameEl) editNicknameEl.value = member.nickname || "";
     const roleEl = document.getElementById("editMemberRole");
     if (roleEl) roleEl.value = normalizeMemberRole(member.role);
     document.getElementById("editMemberDepartment").value = member.department || "";
@@ -3126,6 +3147,8 @@ showEditMemberModal(memberId) {
 handleSaveEditMember() {
     const id = document.getElementById("editMemberId").value;
     const fullName = document.getElementById("editMemberFullName").value.trim();
+    const editNicknameEl = document.getElementById("editMemberNickname");
+    const nickname = editNicknameEl ? editNicknameEl.value.trim() : undefined;
     const role = document.getElementById("editMemberRole")?.value || CONFIG.ROLES.MEMBER;
     const department = document.getElementById("editMemberDepartment").value.trim();
     const userName = document.getElementById("editMemberUsername").value.trim();
@@ -3140,6 +3163,7 @@ handleSaveEditMember() {
     const res = MemberService.updateMember({
         id,
         fullName,
+        nickname,
         role,
         department,
         userName,
@@ -3160,6 +3184,94 @@ handleSaveEditMember() {
         }
     } else {
         this.showToast(res.message, "danger");
+    }
+},
+
+updateMemberNicknameDisplay(member) {
+    const nicknameEl = document.getElementById("memberDisplayNickname");
+    if (!nicknameEl || !member) return;
+    if (member.nickname) {
+        nicknameEl.className = "badge bg-info bg-opacity-25 text-dark border border-info px-2 py-1";
+        nicknameEl.textContent = member.nickname;
+    } else {
+        nicknameEl.className = "badge bg-light text-muted border px-2 py-1";
+        nicknameEl.textContent = "Chưa đặt biệt danh";
+    }
+},
+
+showOwnNicknameModal() {
+    const member = AuthService.getCurrentMember();
+    if (!member) {
+        this.showToast("Chỉ tài khoản thành viên mới có biệt danh cá nhân!", "warning");
+        return;
+    }
+
+    const fullNameEl = document.getElementById("ownNicknameFullName");
+    const inputEl = document.getElementById("ownNicknameInput");
+    const errEl = document.getElementById("ownNicknameErrorAlert");
+    if (fullNameEl) fullNameEl.value = member.fullName || "";
+    if (inputEl) inputEl.value = member.nickname || "";
+    if (errEl) {
+        errEl.classList.add("d-none");
+        errEl.textContent = "";
+    }
+
+    const modalEl = document.getElementById("ownNicknameModal");
+    if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+    }
+},
+
+async handleSaveOwnNickname() {
+    const member = AuthService.getCurrentMember();
+    if (!member) {
+        this.showToast("Không tìm thấy tài khoản thành viên đang đăng nhập!", "danger");
+        return;
+    }
+
+    const inputEl = document.getElementById("ownNicknameInput");
+    const errEl = document.getElementById("ownNicknameErrorAlert");
+    const saveBtn = document.getElementById("ownNicknameSaveBtn");
+    const rawNickname = inputEl ? inputEl.value : "";
+
+    if (errEl) {
+        errEl.classList.add("d-none");
+        errEl.textContent = "";
+    }
+
+    const originalHtml = saveBtn ? saveBtn.innerHTML : "💾 Lưu Biệt Danh";
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.innerHTML = "⏳ Đang lưu...";
+    }
+
+    try {
+        const res = await MemberService.updateOwnNicknameAsync(member.id, rawNickname);
+        if (res.success) {
+            this.showToast(res.message, "success");
+            const modalEl = document.getElementById("ownNicknameModal");
+            if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+                const modal = bootstrap.Modal.getInstance(modalEl);
+                if (modal) modal.hide();
+            }
+            this.renderNavbar();
+            this.updateMemberNicknameDisplay(AuthService.getCurrentMember());
+            if (this.currentView === "meal-register") {
+                this.renderMealRegister(this.activeMealDate);
+            }
+        } else {
+            if (errEl) {
+                errEl.textContent = res.message || "Không thể lưu biệt danh!";
+                errEl.classList.remove("d-none");
+            }
+            this.showToast(res.message || "Không thể lưu biệt danh!", "danger");
+        }
+    } finally {
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.innerHTML = originalHtml;
+        }
     }
 },
 

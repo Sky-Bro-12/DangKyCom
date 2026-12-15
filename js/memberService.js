@@ -118,6 +118,7 @@ const MemberService = {
     // Thêm mới thành viên (hỗ trợ cả dạng object hoặc tham số rời)
     addMember(param1, param2, param3, param4, param5) {
         let fullName = "";
+        let nickname = "";
         let role = "";
         let department = "";
         let userName = "";
@@ -125,6 +126,7 @@ const MemberService = {
 
         if (typeof param1 === "object" && param1 !== null) {
             fullName = param1.fullName || "";
+            nickname = param1.nickname || "";
             role = param1.role || "";
             department = param1.department || "";
             userName = param1.userName || "";
@@ -175,6 +177,7 @@ const MemberService = {
         const newMember = {
             id: newId,
             fullName: name,
+            nickname: String(nickname || "").trim().slice(0, 60),
             role: assignedRole,
             department: (department || "").trim(),
             isActive: true
@@ -212,8 +215,8 @@ const MemberService = {
         };
     },
 
-    // Cập nhật thông tin thành viên (Họ và tên, Vai trò, Phòng/Tổ, Username, Password, Trạng thái)
-    updateMember({ id, fullName, role, department, userName, password, isActive }) {
+    // Cập nhật thông tin thành viên (Họ và tên, Biệt danh, Vai trò, Phòng/Tổ, Username, Password, Trạng thái)
+    updateMember({ id, fullName, nickname, role, department, userName, password, isActive }) {
         const memberId = Number(id);
         const members = DB.getMembers();
         const member = members.find(m => m.id === memberId);
@@ -244,6 +247,9 @@ const MemberService = {
 
         // Cập nhật thông tin member
         member.fullName = name;
+        if (nickname !== undefined) {
+            member.nickname = String(nickname || "").trim().slice(0, 60);
+        }
         member.role = assignedRole;
         member.department = (department || "").trim();
         if (typeof isActive === "boolean") {
@@ -334,6 +340,59 @@ const MemberService = {
             success: true,
             member,
             message: `Đã cập nhật thông tin "${name}" (${roleLabel}) thành công!`
+        };
+    },
+
+    // Thành viên tự cập nhật biệt danh của chính mình
+    async updateOwnNicknameAsync(memberId, rawNickname) {
+        const numId = Number(memberId);
+        const cleanNickname = String(rawNickname || "").trim();
+        if (cleanNickname.length > 60) {
+            return {
+                success: false,
+                message: "Biệt danh tối đa 60 ký tự!"
+            };
+        }
+
+        const members = DB.getMembers();
+        const member = members.find(m => Number(m.id) === numId);
+        if (!member) {
+            return {
+                success: false,
+                message: "Không tìm thấy thông tin thành viên!"
+            };
+        }
+
+        if (typeof DB !== "undefined" && typeof DB.isPublicCloudMode === "function" && DB.isPublicCloudMode() && !DB.isCloudReady) {
+            return {
+                success: false,
+                message: "Chưa kết nối được máy chủ Cloud Firestore. Vui lòng kiểm tra mạng rồi tải lại trang!"
+            };
+        }
+
+        if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.updateOwnMemberNicknameInCloud === "function") {
+            const cloudRes = await DB.updateOwnMemberNicknameInCloud(numId, cleanNickname);
+            if (!cloudRes.ok) {
+                return {
+                    success: false,
+                    message: cloudRes.message || "Không thể cập nhật biệt danh lên máy chủ!"
+                };
+            }
+        }
+
+        member.nickname = cleanNickname;
+        DB.set(CONFIG.STORAGE_KEYS.MEMBERS, members);
+
+        if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
+        }
+
+        return {
+            success: true,
+            nickname: cleanNickname,
+            message: cleanNickname
+                ? `Đã cập nhật biệt danh của bạn thành "${cleanNickname}"!`
+                : "Đã xóa biệt danh của bạn!"
         };
     },
 

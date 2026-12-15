@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261214-10">
+    <link rel="stylesheet" href="css/style.css?v=20261215-1">
 </head>
 
 <body>
@@ -257,6 +257,14 @@
                         <div class="col-md-6 mb-3 mb-md-0">
                             <label class="form-label text-muted small mb-1">Thành viên đăng ký:</label>
                             <h5 class="fw-bold text-dark mb-0" id="memberDisplayName">-</h5>
+                            <div class="mt-2 d-flex flex-wrap align-items-center gap-2" id="memberNicknameBox">
+                                <span class="small text-muted">Biệt danh:</span>
+                                <span id="memberDisplayNickname" class="badge bg-info bg-opacity-10 text-dark border border-info px-2 py-1">Chưa đặt biệt danh</span>
+                                <button type="button" id="btnEditOwnNickname" class="btn btn-outline-primary btn-sm py-0 px-2"
+                                    onclick="App.showOwnNicknameModal()" title="Xem hoặc tự sửa biệt danh của bạn">
+                                    ✏️ Sửa biệt danh
+                                </button>
+                            </div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Chọn ngày đăng ký:</label>
@@ -1019,10 +1027,15 @@
                     <div class="card-body p-4">
                         <form id="newMemberForm" onsubmit="event.preventDefault(); App.handleAddMember();">
                             <div class="row g-3">
-                                <div class="col-md-3">
+                                <div class="col-md-4">
                                     <label class="form-label fw-bold small text-secondary">Họ và tên <span class="text-danger">*</span></label>
                                     <input type="text" id="newMemberFullName" class="form-control"
                                         placeholder="Ví dụ: Giuse Phạm Nguyễn Thiên Anh" required>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label fw-bold small text-secondary">Biệt danh</label>
+                                    <input type="text" id="newMemberNickname" class="form-control" maxlength="60"
+                                        placeholder="Ví dụ: JosAnh (tùy chọn)">
                                 </div>
                                 <div class="col-md-2">
                                     <label class="form-label fw-bold small text-secondary">Vai trò <span class="text-danger">*</span></label>
@@ -1032,17 +1045,17 @@
                                         <option value="Dự tu">👤 Dự tu</option>
                                     </select>
                                 </div>
-                                <div class="col-md-2">
+                                <div class="col-md-3">
                                     <label class="form-label fw-bold small text-secondary">Phòng / Tổ</label>
                                     <input type="text" id="newMemberDepartment" class="form-control"
                                         placeholder="Ví dụ: Tổ 1">
                                 </div>
-                                <div class="col-md-2">
+                                <div class="col-md-6">
                                     <label class="form-label fw-bold small text-secondary">Tên tài khoản</label>
                                     <input type="text" id="newMemberUsername" class="form-control"
                                         placeholder="Ví dụ: JosAnh">
                                 </div>
-                                <div class="col-md-3">
+                                <div class="col-md-6">
                                     <label class="form-label fw-bold small text-secondary">Mật khẩu</label>
                                     <div class="input-group">
                                         <input type="text" id="newMemberPassword" class="form-control font-monospace"
@@ -1070,9 +1083,9 @@
                     <div class="card-header bg-light py-3">
                         <div class="row g-2 align-items-center">
                             <div class="col-md-4">
-                                <label class="form-label fw-bold small text-secondary mb-1">Tìm theo tên thành viên:</label>
+                                <label class="form-label fw-bold small text-secondary mb-1">Tìm theo tên hoặc biệt danh:</label>
                                 <input type="text" id="adminMemberNameSearch" class="form-control form-control-sm"
-                                    placeholder="🔍 Nhập họ tên cần tìm..."
+                                    placeholder="🔍 Nhập họ tên hoặc biệt danh cần tìm..."
                                     oninput="App.filterAdminMembers()">
                             </div>
                             <div class="col-md-4">
@@ -1099,7 +1112,8 @@
                                 <thead class="table-success">
                                     <tr>
                                         <th style="width: 70px;" title="Mã theo thứ tự 1..N theo A-Z của tên">Mã</th>
-                                        <th class="text-start" style="min-width: 240px;">Thành viên</th>
+                                        <th class="text-start" style="min-width: 220px;">Thành viên</th>
+                                        <th style="width: 140px;">Biệt danh</th>
                                         <th style="width: 115px;">Vai trò</th>
                                         <th style="width: 100px;">Phòng / Tổ</th>
                                         <th style="width: 140px;">Tài khoản</th>
@@ -1422,13 +1436,18 @@
                                     placeholder="Nhập họ và tên">
                             </div>
                             <div class="col-md-6">
+                                <label class="form-label fw-bold small text-secondary">Biệt danh</label>
+                                <input type="text" id="editMemberNickname" class="form-control" maxlength="60"
+                                    placeholder="Ví dụ: JosAnh (không bắt buộc)">
+                            </div>
+                            <div class="col-md-6">
                                 <label class="form-label fw-bold small text-secondary">Vai trò <span class="text-danger">*</span></label>
                                 <select id="editMemberRole" class="form-select fw-bold" required>
                                     <option value="Cha">⛪ Cha/Thầy</option>
                                     <option value="Dự tu">👤 Dự tu</option>
                                 </select>
                             </div>
-                            <div class="col-md-6">
+                            <div class="col-12">
                                 <label class="form-label fw-bold small text-secondary">Phòng / Tổ</label>
                                 <input type="text" id="editMemberDepartment" class="form-control"
                                     placeholder="Ví dụ: Phòng Kỹ thuật / Tổ 1">
@@ -1469,6 +1488,41 @@
         </div>
     </div>
 
+    <!-- MODAL XEM / TỰ SỬA BIỆT DANH CỦA THÀNH VIÊN -->
+    <div class="modal fade" id="ownNicknameModal" tabindex="-1" aria-labelledby="ownNicknameModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title fw-bold" id="ownNicknameModalLabel">🏷️ Biệt Danh Của Tôi</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="ownNicknameForm" onsubmit="event.preventDefault(); App.handleSaveOwnNickname();">
+                    <div class="modal-body p-4">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small text-secondary">Thành viên</label>
+                            <input type="text" id="ownNicknameFullName" class="form-control bg-light fw-bold" readonly>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label fw-bold small text-secondary">Biệt danh của bạn</label>
+                            <input type="text" id="ownNicknameInput" class="form-control" maxlength="60"
+                                placeholder="Nhập biệt danh (tối đa 60 ký tự, để trống nếu muốn xóa)">
+                        </div>
+                        <div class="form-text text-muted small mb-2">
+                            Biệt danh này chỉ do bạn và Admin xem tại danh sách thành viên.
+                        </div>
+                        <div id="ownNicknameErrorAlert" class="alert alert-danger py-2 px-3 small mb-0 d-none" role="alert"></div>
+                    </div>
+                    <div class="modal-footer bg-light">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+                        <button type="submit" id="ownNicknameSaveBtn" class="btn btn-success fw-bold px-4">
+                            💾 Lưu Biệt Danh
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <!-- ========================================== -->
     <!-- SCRIPTS                                    -->
     <!-- ========================================== -->
@@ -1479,17 +1533,17 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261214-10"></script>
-    <script src="js/firebase-config.js?v=20261214-10"></script>
-    <script src="js/timeSimulator.js?v=20261214-10"></script>
-    <script src="js/db.js?v=20261214-10"></script>
-    <script src="js/auth.js?v=20261214-10"></script>
-    <script src="js/notificationService.js?v=20261214-10"></script>
-    <script src="js/mealService.js?v=20261214-10"></script>
-    <script src="js/adminService.js?v=20261214-10"></script>
-    <script src="js/memberService.js?v=20261214-10"></script>
-    <script src="js/scheduler.js?v=20261214-10"></script>
-    <script src="js/app.js?v=20261214-10"></script>
+    <script src="js/config.js?v=20261215-1"></script>
+    <script src="js/firebase-config.js?v=20261215-1"></script>
+    <script src="js/timeSimulator.js?v=20261215-1"></script>
+    <script src="js/db.js?v=20261215-1"></script>
+    <script src="js/auth.js?v=20261215-1"></script>
+    <script src="js/notificationService.js?v=20261215-1"></script>
+    <script src="js/mealService.js?v=20261215-1"></script>
+    <script src="js/adminService.js?v=20261215-1"></script>
+    <script src="js/memberService.js?v=20261215-1"></script>
+    <script src="js/scheduler.js?v=20261215-1"></script>
+    <script src="js/app.js?v=20261215-1"></script>
 </body>
 
 </html>

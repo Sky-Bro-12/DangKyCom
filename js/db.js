@@ -11,6 +11,9 @@ const DB = {
     auth: null,
     secAuthApp: null,
     usersUnsub: null,
+    adminMembersUnsub: null,
+    ownMemberUnsub: null,
+    ownMemberSyncId: null,
     isCloudReady: false,
     unsubscribers: [],
     syncedCollections: new Set(),
@@ -18,6 +21,7 @@ const DB = {
     loadedHistoryDates: new Set(),
     loadedMemberHistoryIds: new Set(),
     isUsersSyncActive: false,
+    isAdminMembersSyncActive: false,
     isMembersFallbackActive: false,
     isMutatingCloud: false,
     isCleaningOldHistory: false,
@@ -145,6 +149,11 @@ const DB = {
                         this._initialAuthChecked = true;
                         if (typeof AuthService !== "undefined" && AuthService.isAdmin()) {
                             this.ensureUsersSyncStarted();
+                        } else if (typeof AuthService !== "undefined" && AuthService.isMember()) {
+                            const currentMember = AuthService.getCurrentMember();
+                            if (currentMember) {
+                                this.ensureOwnMemberSyncStarted(currentMember.id);
+                            }
                         }
                         this.flushPendingRegistrationsToCloud();
                     } else if (!this._isSigningIn) {
@@ -414,7 +423,19 @@ const DB = {
             if (doc.exists && doc.data() && Array.isArray(doc.data().items)) {
                 this.syncedCollections.add("members");
                 this.recordLastCloudSync();
-                this.set(CONFIG.STORAGE_KEYS.MEMBERS, doc.data().items);
+                if (typeof AuthService !== "undefined" && AuthService.isAdmin() && this.isAdminMembersSyncActive && this.syncedCollections.has("admin_members")) {
+                    return;
+                }
+                let incomingMembers = doc.data().items;
+                if (this.ownMemberSyncId !== null && this.syncedCollections.has("own_member")) {
+                    const localOwn = this.getMembers().find(m => Number(m.id) === Number(this.ownMemberSyncId));
+                    if (localOwn && localOwn.nickname !== undefined) {
+                        incomingMembers = incomingMembers.map(m =>
+                            Number(m.id) === Number(this.ownMemberSyncId) ? { ...m, nickname: localOwn.nickname } : m
+                        );
+                    }
+                }
+                this.set(CONFIG.STORAGE_KEYS.MEMBERS, incomingMembers);
                 window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
             } else {
                 // Chưa có bundle -> đọc collection members 1 lần và tự tạo bundle
@@ -494,30 +515,152 @@ const DB = {
         this.unsubscribers.push(deadlinesUnsub);
     },
 
-    // Chỉ bật lắng nghe bảng tài khoản (users) cho Admin
+    // Chỉ bật lắng nghe bảng tài khoản (users) và bảng thành viên gốc (members) cho Admin
     ensureUsersSyncStarted() {
-        if (!this.firestore || !this.isCloudReady || this.isUsersSyncActive) return;
+        if (!this.firestore || !this.isCloudReady) return;
         if (this.auth && !this.auth.currentUser) return;
-        this.isUsersSyncActive = true;
 
-        const usersUnsub = this.firestore.collection("users").onSnapshot(snapshot => {
-            if (this.isMutatingCloud) return;
-            this.syncedCollections.add("users");
+        if (!this.isUsersSyncActive) {
+            this.isUsersSyncActive = true;
+            const usersUnsub = this.firestore.collection("users").onSnapshot(snapshot => {
+                if (this.isMutatingCloud) return;
+                this.syncedCollections.add("users");
 
-            if (snapshot.empty) {
-                return;
-            }
+                if (snapshot.empty) {
+                    return;
+                }
 
-            const cloudUsers = [];
-            snapshot.forEach(doc => cloudUsers.push(doc.data()));
-            this.set(CONFIG.STORAGE_KEYS.USERS, cloudUsers);
-            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "users" } }));
-        }, err => this.handleCloudListenerError("users", err));
-        this.usersUnsub = usersUnsub;
-        this.unsubscribers.push(usersUnsub);
+                const cloudUsers = [];
+                snapshot.forEach(doc => cloudUsers.push(doc.data()));
+                this.set(CONFIG.STORAGE_KEYS.USERS, cloudUsers);
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "users" } }));
+            }, err => this.handleCloudListenerError("users", err));
+            this.usersUnsub = usersUnsub;
+            this.unsubscribers.push(usersUnsub);
+        }
+
+        this.ensureAdminMembersSyncStarted();
 
         // Chạy dọn tự động lịch sử > 1 tháng (tối đa 1 lần/ngày khi Admin mở trang)
         this.runAutoCleanupIfDue();
+    },
+
+    ensureAdminMembersSyncStarted() {
+        if (!this.firestore || !this.isCloudReady || this.isAdminMembersSyncActive) return;
+        if (this.auth && !this.auth.currentUser) return;
+        this.isAdminMembersSyncActive = true;
+
+        const adminMembersUnsub = this.firestore.collection("members").onSnapshot(snapshot => {
+            if (this.isMutatingCloud || snapshot.empty) return;
+            const cloudMembers = [];
+            snapshot.forEach(doc => cloudMembers.push(doc.data()));
+
+            const prevById = new Map(this.getMembers().map(m => [Number(m.id), m]));
+            const bundleNeedsRefresh = cloudMembers.some(m => {
+                const prev = prevById.get(Number(m.id));
+                return !prev || (prev.nickname || "") !== (m.nickname || "");
+            });
+
+            this.syncedCollections.add("members");
+            this.syncedCollections.add("admin_members");
+            this.set(CONFIG.STORAGE_KEYS.MEMBERS, cloudMembers);
+            if (bundleNeedsRefresh) {
+                this.saveMembersBundleToCloud(cloudMembers);
+            }
+            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
+        }, err => this.handleCloudListenerError("admin_members", err));
+        this.adminMembersUnsub = adminMembersUnsub;
+        this.unsubscribers.push(adminMembersUnsub);
+    },
+
+    ensureOwnMemberSyncStarted(memberId) {
+        const numId = Number(memberId);
+        if (!this.firestore || !this.isCloudReady || !numId) return;
+        if (this.auth && !this.auth.currentUser) return;
+        if (this.ownMemberUnsub && this.ownMemberSyncId === numId) return;
+
+        this.stopOwnMemberSync();
+        this.ownMemberSyncId = numId;
+
+        const applyOwnDocData = (data) => {
+            if (!data) return;
+            this.syncedCollections.add("own_member");
+            const members = this.getMembers();
+            const idx = members.findIndex(m => Number(m.id) === numId);
+            if (idx >= 0) {
+                members[idx] = { ...members[idx], ...data };
+            } else {
+                members.push(data);
+            }
+            this.set(CONFIG.STORAGE_KEYS.MEMBERS, members);
+            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "members" } }));
+        };
+
+        const docRef = this.firestore.collection("members").doc(`member_${numId}`);
+        this.ownMemberUnsub = docRef.onSnapshot(doc => {
+            if (doc.exists) {
+                applyOwnDocData(doc.data());
+            } else {
+                this.firestore.collection("members").doc(String(numId)).get().then(altDoc => {
+                    if (altDoc.exists) applyOwnDocData(altDoc.data());
+                }).catch(() => {});
+            }
+        }, err => {
+            if (!err || err.code !== "permission-denied") {
+                this.handleCloudListenerError("own_member", err);
+            }
+        });
+        this.unsubscribers.push(this.ownMemberUnsub);
+    },
+
+    stopOwnMemberSync() {
+        if (typeof this.ownMemberUnsub === "function") {
+            try {
+                this.ownMemberUnsub();
+            } catch (e) {}
+            this.unsubscribers = this.unsubscribers.filter(unsub => unsub !== this.ownMemberUnsub);
+        }
+        this.ownMemberUnsub = null;
+        this.ownMemberSyncId = null;
+        this.syncedCollections.delete("own_member");
+    },
+
+    async updateOwnMemberNicknameInCloud(memberId, nickname) {
+        if (!this.firestore || !this.isCloudReady) {
+            return { ok: false, reason: "cloud_not_ready" };
+        }
+        if (!this.isBrowserOnline()) {
+            return {
+                ok: false,
+                reason: "offline",
+                message: "Thiết bị đang mất kết nối mạng. Không thể lưu biệt danh lên máy chủ!"
+            };
+        }
+        const numId = Number(memberId);
+        const cleanNickname = String(nickname || "").trim().slice(0, 60);
+        const primaryRef = this.firestore.collection("members").doc(`member_${numId}`);
+        const fallbackRef = this.firestore.collection("members").doc(String(numId));
+        try {
+            const primarySnap = await primaryRef.get();
+            const targetRef = primarySnap.exists ? primaryRef : fallbackRef;
+            await targetRef.update({ nickname: cleanNickname });
+            return { ok: true, nickname: cleanNickname };
+        } catch (err) {
+            console.warn("Lỗi cập nhật biệt danh lên Cloud:", err);
+            const code = err && err.code ? err.code : "";
+            if (code === "permission-denied") {
+                return {
+                    ok: false,
+                    reason: "permission-denied",
+                    message: "Chưa được cấp quyền tự sửa biệt danh trên Cloud Firestore Rules. Vui lòng báo Admin Publish file firestore.rules mới!"
+                };
+            }
+            return {
+                ok: false,
+                reason: code || "cloud_error",
+                message: "Không thể kết nối máy chủ để lưu biệt danh lúc này. Vui lòng thử lại khi có mạng!"
+            };
+        }
     },
 
     stopUsersSync() {
@@ -529,8 +672,19 @@ const DB = {
             }
             this.unsubscribers = this.unsubscribers.filter(unsub => unsub !== this.usersUnsub);
         }
+        if (typeof this.adminMembersUnsub === "function") {
+            try {
+                this.adminMembersUnsub();
+            } catch (e) {
+                console.warn("Lỗi dừng đồng bộ bảng members cho Admin:", e);
+            }
+            this.unsubscribers = this.unsubscribers.filter(unsub => unsub !== this.adminMembersUnsub);
+        }
         this.usersUnsub = null;
+        this.adminMembersUnsub = null;
         this.isUsersSyncActive = false;
+        this.isAdminMembersSyncActive = false;
+        this.syncedCollections.delete("admin_members");
     },
 
     // Đảm bảo đã có danh sách thành viên (chỉ tốn 1 lượt đọc từ members_bundle)

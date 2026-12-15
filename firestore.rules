@@ -50,10 +50,19 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Danh sách thành viên gốc: chỉ Admin hoặc tài khoản thành viên hợp lệ mới được đọc
+    // Danh sách thành viên gốc: chỉ Admin hoặc tài khoản thành viên hợp lệ mới được đọc;
+    // Thành viên chỉ được tự sửa trường nickname của chính mình
     match /members/{memberDocId} {
       allow read: if isAdmin() || isProvisionedUser();
-      allow write: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isProvisionedUser() &&
+        authMemberId() != null &&
+        (memberDocId == ('member_' + string(authMemberId())) || memberDocId == string(authMemberId())) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname']) &&
+        request.resource.data.nickname is string &&
+        request.resource.data.nickname.size() <= 60
+      );
     }
 
     // Đăng ký cơm: trang QR công khai chỉ được đọc; ghi/sửa chỉ dành cho Admin hoặc chính thành viên đang hoạt động

@@ -113,6 +113,8 @@ const AuthService = {
 
                 if (this.isAdmin()) {
                     DB.ensureUsersSyncStarted();
+                } else if (this.isMember() && res.user && res.user.memberId) {
+                    DB.ensureOwnMemberSyncStarted(res.user.memberId);
                 }
 
                 return res;
@@ -154,6 +156,9 @@ const AuthService = {
         if (typeof DB !== "undefined") {
             if (typeof DB.stopUsersSync === "function") {
                 DB.stopUsersSync();
+            }
+            if (typeof DB.stopOwnMemberSync === "function") {
+                DB.stopOwnMemberSync();
             }
             if (DB.isCloudReady && DB.auth) {
                 DB.remove(CONFIG.STORAGE_KEYS.USERS);
