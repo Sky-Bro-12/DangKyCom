@@ -53,7 +53,9 @@ const NotificationService = {
 
             notif.onclick = () => {
                 window.focus();
-                if (options.url) {
+                if (typeof options.onClick === "function") {
+                    options.onClick();
+                } else if (options.url) {
                     window.location.hash = options.url;
                 }
                 notif.close();

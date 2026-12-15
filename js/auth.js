@@ -116,6 +116,9 @@ const AuthService = {
                 } else if (this.isMember() && res.user && res.user.memberId) {
                     DB.ensureOwnMemberSyncStarted(res.user.memberId);
                 }
+                if (typeof DB.ensureChatPushSyncStarted === "function") {
+                    DB.ensureChatPushSyncStarted();
+                }
 
                 return res;
             } finally {
@@ -162,6 +165,9 @@ const AuthService = {
             }
             if (typeof DB.stopChatRoomSync === "function") {
                 DB.stopChatRoomSync();
+            }
+            if (typeof DB.stopChatPushSync === "function") {
+                DB.stopChatPushSync();
             }
             if (DB.isCloudReady && DB.auth) {
                 DB.remove(CONFIG.STORAGE_KEYS.USERS);

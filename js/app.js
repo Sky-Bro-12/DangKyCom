@@ -34,6 +34,9 @@ const App = {
     activeChatRoomId: "general",
     chatSyncErrorMessage: "",
     isChatParticipantsOpen: false,
+    chatPushAlerts: [],
+    notifiedChatMessageIds: new Set(),
+    isChatPushMinimized: false,
 
     init() {
         console.log("Khởi động ứng dụng Hệ Thống Đăng Ký Cơm...");
@@ -59,13 +62,27 @@ const App = {
 
         // Hiển thị thông báo đẩy bên ngoài màn hình nếu có người đăng ký Ăn sớm
         this.renderEarlyMealPushNotifications();
+
+        // Bật lắng nghe tin nhắn mới realtime cho thông báo đẩy bên ngoài màn hình
+        if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.getCurrentUser() && typeof DB.ensureChatPushSyncStarted === "function") {
+            DB.ensureChatPushSyncStarted();
+        }
+        this.renderChatPushNotifications();
     },
 
     bindEvents() {
         // Lắng nghe thay đổi xác thực
         window.addEventListener("meal_auth_changed", () => {
+            if (!AuthService.getCurrentUser()) {
+                this.chatPushAlerts = [];
+                this.notifiedChatMessageIds.clear();
+                this.isChatPushMinimized = false;
+            } else if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureChatPushSyncStarted === "function") {
+                DB.ensureChatPushSyncStarted();
+            }
             this.handleRouting();
             this.renderEarlyMealPushNotifications();
+            this.renderChatPushNotifications();
         });
 
         // Lắng nghe thay đổi giờ hệ thống
@@ -87,8 +104,12 @@ const App = {
                 this.renderEarlyMealPushNotifications();
             }
             if (col === "chat_messages") {
+                const roomId = e && e.detail ? e.detail.roomId : null;
+                const newMsg = e && e.detail ? e.detail.newMessage : null;
+                if (newMsg && roomId) {
+                    this.handleIncomingChatMessage(roomId, newMsg);
+                }
                 if (this.currentView === "chat") {
-                    const roomId = e && e.detail ? e.detail.roomId : null;
                     if (!roomId || roomId === this.activeChatRoomId) {
                         this.renderChatMessages(true);
                     }
@@ -163,6 +184,15 @@ const App = {
         window.addEventListener("cloud-status-changed", () => {
             if (this.currentView === "public-stats") {
                 this.renderPublicStats(this.activePublicStatsDate);
+            }
+        });
+
+        window.addEventListener("chat-new-message", (e) => {
+            const detail = e && e.detail ? e.detail : null;
+            if (!detail || !detail.roomId || !detail.message) return;
+            this.handleIncomingChatMessage(detail.roomId, detail.message);
+            if (this.currentView === "chat" && detail.roomId === this.activeChatRoomId) {
+                this.renderChatMessages(true);
             }
         });
     },
@@ -332,6 +362,10 @@ const App = {
 
         let navLinksHtml = "";
 
+        const chatUnreadBadge = this.chatPushAlerts.length > 0
+            ? `<span class="badge bg-danger ms-1">${this.chatPushAlerts.length}</span>`
+            : "";
+
         if (AuthService.isMember()) {
             const memberStatsNav = AuthService.isDuTuMember()
                 ? `<li class="nav-item">
@@ -359,7 +393,7 @@ const App = {
                 </li>
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "chat" ? "active" : ""}" href="#chat">
-                        💬 Trò chuyện
+                        💬 Trò chuyện${chatUnreadBadge}
                     </a>
                 </li>
             `;
@@ -407,7 +441,7 @@ const App = {
                 </li>
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "chat" ? "active" : ""}" href="#chat">
-                        💬 Trò chuyện
+                        💬 Trò chuyện${chatUnreadBadge}
                     </a>
                 </li>
             `;
@@ -3647,6 +3681,15 @@ renderChatView() {
         this.activeChatRoomId = ChatService.getDefaultRoomId();
     }
 
+    // Xóa thông báo đẩy chưa đọc của phòng đang mở
+    this.dismissChatPushAlerts(this.activeChatRoomId);
+
+    const notifBtn = document.getElementById("chatEnableNotifBtn");
+    if (notifBtn && notifBtn.classList && typeof NotificationService !== "undefined") {
+        const perm = NotificationService.getPermission();
+        notifBtn.classList.toggle("d-none", perm !== "default" && perm !== "prompt");
+    }
+
     this.renderChatRoomSidebar();
     this.renderChatRoomHeader();
     this.renderChatParticipantsPanel();
@@ -3860,6 +3903,160 @@ async handleSendChatMessage() {
             sendBtn.innerHTML = originalHtml;
         }
     }
+},
+
+handleIncomingChatMessage(roomId, msg) {
+    if (!msg || !msg.id || typeof ChatService === "undefined") return;
+    if (!AuthService.getCurrentUser() || !ChatService.canAccessRoom(roomId)) return;
+
+    const myKey = ChatService.getSenderKey();
+    if (msg.senderKey === myKey) return;
+    if (this.notifiedChatMessageIds.has(msg.id)) return;
+    this.notifiedChatMessageIds.add(msg.id);
+
+    const roomInfo = ChatService.getRoomInfo(roomId);
+    const isViewingSameRoom = this.currentView === "chat" && this.activeChatRoomId === roomId;
+    const isPageHidden = typeof document !== "undefined" && Boolean(document.hidden);
+
+    // Phát thông báo trình duyệt + âm thanh khi ở màn hình khác hoặc thu nhỏ trình duyệt
+    if (!isViewingSameRoom || isPageHidden) {
+        if (typeof NotificationService !== "undefined") {
+            if (NotificationService.getPermission() === "granted") {
+                const nickPart = msg.senderNickname ? ` (${msg.senderNickname})` : "";
+                NotificationService.showBrowserNotification(
+                    `💬 ${roomInfo.name}: ${msg.senderName}${nickPart}`,
+                    String(msg.text || "").slice(0, 140),
+                    {
+                        tag: `chat_msg_${msg.id}`,
+                        onClick: () => App.openChatRoomFromPush(roomId)
+                    }
+                );
+            } else {
+                NotificationService.playReminderChime();
+            }
+        }
+    }
+
+    if (!isViewingSameRoom) {
+        this.chatPushAlerts = [
+            {
+                roomId,
+                roomName: roomInfo.name,
+                roomIcon: roomInfo.icon,
+                roomBadgeClass: roomInfo.badgeClass,
+                id: msg.id,
+                senderName: msg.senderName,
+                senderNickname: msg.senderNickname || "",
+                senderRole: msg.senderRole,
+                text: msg.text,
+                createdAt: msg.createdAt
+            },
+            ...this.chatPushAlerts.filter(a => a.id !== msg.id)
+        ].slice(0, 5);
+
+        this.isChatPushMinimized = false;
+        this.renderChatPushNotifications();
+        this.renderNavbar();
+    }
+},
+
+openChatRoomFromPush(roomId) {
+    if (typeof ChatService !== "undefined" && ChatService.canAccessRoom(roomId)) {
+        this.activeChatRoomId = roomId;
+    }
+    this.dismissChatPushAlerts(roomId);
+    if (window.location.hash !== "#chat") {
+        window.location.hash = "#chat";
+    } else {
+        this.showView("chat");
+    }
+},
+
+dismissChatPushAlerts(roomId = null) {
+    if (roomId) {
+        this.chatPushAlerts = this.chatPushAlerts.filter(a => a.roomId !== roomId);
+    } else {
+        this.chatPushAlerts = [];
+    }
+    this.renderChatPushNotifications();
+    this.renderNavbar();
+},
+
+toggleChatPushBanner(minimized) {
+    this.isChatPushMinimized = Boolean(minimized);
+    this.renderChatPushNotifications();
+},
+
+renderChatPushNotifications() {
+    const container = document.getElementById("chatPushContainer");
+    if (!container) return;
+
+    if (!AuthService.getCurrentUser() || this.chatPushAlerts.length === 0) {
+        if (container.classList) container.classList.add("d-none");
+        container.innerHTML = "";
+        return;
+    }
+
+    if (container.classList) container.classList.remove("d-none");
+
+    if (this.isChatPushMinimized) {
+        container.innerHTML = `
+            <div class="d-flex justify-content-end">
+                <button type="button" class="btn btn-success text-white fw-bold shadow-lg border border-2 border-white rounded-pill px-3 py-2"
+                    onclick="App.toggleChatPushBanner(false)">
+                    💬 Tin nhắn mới (${this.chatPushAlerts.length})
+                </button>
+            </div>
+        `;
+        return;
+    }
+
+    const itemsHtml = this.chatPushAlerts.map(item => {
+        const nickPart = item.senderNickname ? ` (${this.escapeHtml(item.senderNickname)})` : "";
+        const timeText = this.formatChatTimestamp(item.createdAt);
+        const previewText = String(item.text || "").length > 110
+            ? `${String(item.text).slice(0, 110)}...`
+            : String(item.text || "");
+        return `
+            <div class="p-2 mb-2 rounded border border-success-subtle bg-success bg-opacity-10">
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                    <span class="badge ${item.roomBadgeClass}">${item.roomIcon} ${this.escapeHtml(item.roomName)}</span>
+                    <span class="small text-muted">${timeText}</span>
+                </div>
+                <div class="fw-bold text-dark small">${this.escapeHtml(item.senderName)}${nickPart}</div>
+                <div class="small text-dark mt-1" style="white-space: pre-wrap;">${this.escapeHtml(previewText)}</div>
+                <div class="d-flex justify-content-end gap-2 mt-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
+                        onclick="App.dismissChatPushAlerts('${item.roomId}')">Đã xem</button>
+                    <button type="button" class="btn btn-sm btn-success fw-bold py-0 px-2"
+                        onclick="App.openChatRoomFromPush('${item.roomId}')">💬 Xem & Trả lời</button>
+                </div>
+            </div>
+        `;
+    }).join("");
+
+    const perm = (typeof NotificationService !== "undefined") ? NotificationService.getPermission() : "unsupported";
+    const enableNotifHtml = (perm === "default" || perm === "prompt")
+        ? `<button type="button" class="btn btn-sm btn-outline-success w-100 fw-semibold mt-1" onclick="App.enableBrowserNotifications()">🔔 Bật thông báo đẩy ra ngoài trình duyệt</button>`
+        : "";
+
+    container.innerHTML = `
+        <div class="card border-success border-2 shadow-lg bg-white">
+            <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center py-2 px-3">
+                <span>💬 TIN NHẮN MỚI (${this.chatPushAlerts.length})</span>
+                <div class="d-flex gap-1">
+                    <button type="button" class="btn btn-sm btn-outline-light py-0 px-2"
+                        onclick="App.toggleChatPushBanner(true)" title="Thu gọn">Thu gọn</button>
+                    <button type="button" class="btn btn-sm btn-outline-light py-0 px-2"
+                        onclick="App.dismissChatPushAlerts()" title="Đóng tất cả">✕</button>
+                </div>
+            </div>
+            <div class="card-body p-2" style="max-height: 290px; overflow-y: auto;">
+                ${itemsHtml}
+                ${enableNotifHtml}
+            </div>
+        </div>
+    `;
 },
 
 async handleDeleteChatMessage(messageId) {

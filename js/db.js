@@ -16,6 +16,10 @@ const DB = {
     ownMemberSyncId: null,
     chatRoomUnsub: null,
     activeChatSyncRoomId: null,
+    chatPushUnsubs: [],
+    chatPushLatestIds: {},
+    chatPushInitializedRooms: new Set(),
+    chatPushRoomSignature: "",
     isCloudReady: false,
     unsubscribers: [],
     syncedCollections: new Set(),
@@ -157,11 +161,15 @@ const DB = {
                                 this.ensureOwnMemberSyncStarted(currentMember.id);
                             }
                         }
+                        if (typeof AuthService !== "undefined" && AuthService.getCurrentUser()) {
+                            this.ensureChatPushSyncStarted();
+                        }
                         this.flushPendingRegistrationsToCloud();
                     } else if (!this._isSigningIn) {
                         const firstCheck = !this._initialAuthChecked;
                         this._initialAuthChecked = true;
                         this.stopUsersSync();
+                        this.stopChatPushSync();
                         if (firstCheck && typeof AuthService !== "undefined" && AuthService.getCurrentUser()) {
                             AuthService.logout();
                         }
@@ -658,6 +666,19 @@ const DB = {
                 this.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap);
             }
 
+            if (messages.length > 0) {
+                const newest = messages[messages.length - 1];
+                const prevLatestId = this.chatPushLatestIds[roomId];
+                const hadInit = this.chatPushInitializedRooms.has(roomId);
+                this.chatPushInitializedRooms.add(roomId);
+                this.chatPushLatestIds[roomId] = newest.id;
+                if (hadInit && prevLatestId !== newest.id && typeof window !== "undefined") {
+                    window.dispatchEvent(new CustomEvent("chat-new-message", { detail: { roomId, message: newest } }));
+                }
+            } else {
+                this.chatPushInitializedRooms.add(roomId);
+            }
+
             if (typeof window !== "undefined") {
                 window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "chat_messages", roomId } }));
             }
@@ -682,6 +703,75 @@ const DB = {
         }
         this.chatRoomUnsub = null;
         this.activeChatSyncRoomId = null;
+    },
+
+    ensureChatPushSyncStarted() {
+        if (!this.firestore || !this.isCloudReady || typeof ChatService === "undefined") return;
+        if (this.auth && !this.auth.currentUser) return;
+
+        const rooms = ChatService.getAccessibleRooms();
+        if (rooms.length === 0) return;
+
+        const signature = rooms.map(r => r.id).join(",");
+        if (this.chatPushUnsubs.length > 0 && this.chatPushRoomSignature === signature) return;
+
+        this.stopChatPushSync();
+        this.chatPushRoomSignature = signature;
+
+        rooms.forEach(room => {
+            const roomId = room.id;
+            const pushQuery = this.firestore
+                .collection("chat_rooms")
+                .doc(roomId)
+                .collection("messages")
+                .orderBy("createdAt", "desc")
+                .limit(1);
+
+            const unsub = pushQuery.onSnapshot(snapshot => {
+                if (snapshot.empty) {
+                    this.chatPushInitializedRooms.add(roomId);
+                    this.chatPushLatestIds[roomId] = null;
+                    return;
+                }
+                const doc = snapshot.docs[0];
+                const latestMsg = { ...doc.data(), id: doc.data().id || doc.id };
+                const prevId = this.chatPushLatestIds[roomId];
+                const isFirstSnapshot = !this.chatPushInitializedRooms.has(roomId);
+                this.chatPushInitializedRooms.add(roomId);
+                this.chatPushLatestIds[roomId] = latestMsg.id;
+
+                ChatService.mergeIncomingMessageLocal(roomId, latestMsg);
+
+                const isRecentOnOpen = isFirstSnapshot && (Date.now() - (Number(latestMsg.createdAt) || 0) < 120000);
+                if ((!isFirstSnapshot && prevId !== latestMsg.id) || isRecentOnOpen) {
+                    if (typeof window !== "undefined") {
+                        window.dispatchEvent(new CustomEvent("chat-new-message", {
+                            detail: { roomId, message: latestMsg }
+                        }));
+                    }
+                }
+            }, err => {
+                if (!err || err.code !== "permission-denied") {
+                    this.handleCloudListenerError(`chat_push_${roomId}`, err);
+                }
+            });
+
+            this.chatPushUnsubs.push(unsub);
+            this.unsubscribers.push(unsub);
+        });
+    },
+
+    stopChatPushSync() {
+        while (this.chatPushUnsubs.length > 0) {
+            const unsub = this.chatPushUnsubs.pop();
+            try {
+                if (typeof unsub === "function") unsub();
+            } catch (e) {}
+            this.unsubscribers = this.unsubscribers.filter(u => u !== unsub);
+        }
+        this.chatPushRoomSignature = "";
+        this.chatPushLatestIds = {};
+        this.chatPushInitializedRooms.clear();
     },
 
     async sendChatMessageToCloud(roomId, msgObj) {

@@ -17,7 +17,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261215-5">
+    <link rel="stylesheet" href="css/style.css?v=20261215-6">
 </head>
 
 <body>
@@ -65,9 +65,12 @@
         </div>
     </nav>
 
-    <!-- THÔNG BÁO ĐẨY CÔNG KHAI KHI CÓ NGƯỜI ĐĂNG KÝ ĂN SỚM (HIỂN THỊ BÊN NGOÀI MÀN HÌNH CHO BẤT KỲ AI) -->
-    <div id="earlyMealPushContainer" class="position-fixed end-0 p-3 d-none"
-        style="top: 64px; z-index: 1090; width: min(420px, 95vw);" aria-live="polite"></div>
+    <!-- THÔNG BÁO ĐẨY BÊN NGOÀI MÀN HÌNH (ĂN SỚM & TIN NHẮN MỚI) -->
+    <div id="floatingPushStack" class="position-fixed end-0 p-3 d-flex flex-column gap-2"
+        style="top: 64px; z-index: 1090; width: min(420px, 95vw); pointer-events: none;">
+        <div id="earlyMealPushContainer" class="d-none" style="pointer-events: auto;" aria-live="polite"></div>
+        <div id="chatPushContainer" class="d-none" style="pointer-events: auto;" aria-live="polite"></div>
+    </div>
 
     <!-- KHUNG THÔNG BÁO TOAST -->
     <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
@@ -1240,6 +1243,9 @@
                                 <div class="small text-muted mt-1" id="chatRoomSubtitle">Tất cả mọi người (Admin, Cha/Thầy, Dự tu)</div>
                             </div>
                             <div class="d-flex align-items-center gap-2">
+                                <button type="button" id="chatEnableNotifBtn" class="btn btn-outline-success btn-sm d-none" onclick="App.enableBrowserNotifications()">
+                                    🔔 Bật thông báo máy
+                                </button>
                                 <button type="button" class="btn btn-outline-primary btn-sm" onclick="App.toggleChatParticipantsPanel()">
                                     👥 Thành viên nhóm (<span id="chatParticipantsCountBadge">0</span>)
                                 </button>
@@ -1611,18 +1617,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261215-5"></script>
-    <script src="js/firebase-config.js?v=20261215-5"></script>
-    <script src="js/timeSimulator.js?v=20261215-5"></script>
-    <script src="js/db.js?v=20261215-5"></script>
-    <script src="js/auth.js?v=20261215-5"></script>
-    <script src="js/notificationService.js?v=20261215-5"></script>
-    <script src="js/mealService.js?v=20261215-5"></script>
-    <script src="js/adminService.js?v=20261215-5"></script>
-    <script src="js/memberService.js?v=20261215-5"></script>
-    <script src="js/chatService.js?v=20261215-5"></script>
-    <script src="js/scheduler.js?v=20261215-5"></script>
-    <script src="js/app.js?v=20261215-5"></script>
+    <script src="js/config.js?v=20261215-6"></script>
+    <script src="js/firebase-config.js?v=20261215-6"></script>
+    <script src="js/timeSimulator.js?v=20261215-6"></script>
+    <script src="js/db.js?v=20261215-6"></script>
+    <script src="js/auth.js?v=20261215-6"></script>
+    <script src="js/notificationService.js?v=20261215-6"></script>
+    <script src="js/mealService.js?v=20261215-6"></script>
+    <script src="js/adminService.js?v=20261215-6"></script>
+    <script src="js/memberService.js?v=20261215-6"></script>
+    <script src="js/chatService.js?v=20261215-6"></script>
+    <script src="js/scheduler.js?v=20261215-6"></script>
+    <script src="js/app.js?v=20261215-6"></script>
 </body>
 
 </html>

@@ -313,6 +313,8 @@ main {
     .btn,
     .toast-container,
     #earlyMealPushContainer,
+    #chatPushContainer,
+    #floatingPushStack,
     #cloudStatusBadge,
     .modal,
     .print-hide-filter,

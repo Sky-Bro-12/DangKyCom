@@ -118,6 +118,15 @@ const ChatService = {
         DB.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap);
     },
 
+    mergeIncomingMessageLocal(roomId, msgObj) {
+        if (!roomId || !msgObj || !msgObj.id) return;
+        const allMap = DB.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
+        const existing = Array.isArray(allMap[roomId]) ? allMap[roomId] : [];
+        if (existing.some(m => m.id === msgObj.id)) return;
+        existing.push(msgObj);
+        this.saveRoomMessagesLocal(roomId, existing);
+    },
+
     async sendMessageAsync(roomId, rawText) {
         const currentUser = typeof AuthService !== "undefined" ? AuthService.getCurrentUser() : null;
         if (!currentUser) {
@@ -183,7 +192,7 @@ const ChatService = {
         }
 
         if (typeof window !== "undefined") {
-            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "chat_messages", roomId } }));
+            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "chat_messages", roomId, newMessage: msgObj } }));
         }
 
         return { success: true, messageObj: msgObj };
