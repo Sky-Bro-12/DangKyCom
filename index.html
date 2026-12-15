@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261215-10">
+    <link rel="stylesheet" href="css/style.css?v=20261215-11">
 </head>
 
 <body>
@@ -549,10 +549,17 @@
                                 onchange="App.handleAdminDateChange(this.value)">
                         </div>
                         <div class="col-md-8 text-md-end">
-                            <button type="button" class="btn btn-outline-danger btn-sm fw-bold admin-cleanup-history-btn"
-                                onclick="App.handleCleanupOldHistory(this)">
-                                🧹 Dọn lịch sử cũ (&gt; 1 tháng)
-                            </button>
+                            <div class="d-flex flex-wrap justify-content-md-end gap-2">
+                                <button type="button" class="btn btn-outline-primary btn-sm fw-bold"
+                                    onclick="App.handleMeasureCloudStorage(this)"
+                                    title="Đo tổng dung lượng dữ liệu thực tế đang lưu trên Firebase Cloud">
+                                    📊 Đo dung lượng Cloud
+                                </button>
+                                <button type="button" class="btn btn-outline-danger btn-sm fw-bold admin-cleanup-history-btn"
+                                    onclick="App.handleCleanupOldHistory(this)">
+                                    🧹 Dọn lịch sử cũ (&gt; 1 tháng)
+                                </button>
+                            </div>
                             <div class="small text-muted mt-1">
                                 Tự động dọn mỗi ngày khi Admin đăng nhập cho các dữ liệu quá 1 tháng.
                             </div>
@@ -671,10 +678,17 @@
                                 onchange="App.renderAdminHistory(this.value)">
                         </div>
                         <div class="col-md-8 text-md-end">
-                            <button type="button" id="adminCleanupOldHistoryBtn" class="btn btn-outline-danger fw-bold admin-cleanup-history-btn"
-                                onclick="App.handleCleanupOldHistory(this)">
-                                🧹 Dọn Lịch Sử Cũ (&gt; 1 Tháng)
-                            </button>
+                            <div class="d-flex flex-wrap justify-content-md-end gap-2">
+                                <button type="button" class="btn btn-outline-primary fw-bold"
+                                    onclick="App.handleMeasureCloudStorage(this)"
+                                    title="Đo tổng dung lượng dữ liệu thực tế đang lưu trên Firebase Cloud">
+                                    📊 Đo Dung Lượng Cloud
+                                </button>
+                                <button type="button" id="adminCleanupOldHistoryBtn" class="btn btn-outline-danger fw-bold admin-cleanup-history-btn"
+                                    onclick="App.handleCleanupOldHistory(this)">
+                                    🧹 Dọn Lịch Sử Cũ (&gt; 1 Tháng)
+                                </button>
+                            </div>
                             <div id="adminHistoryRetentionNote" class="small text-muted mt-1">
                                 Tự động dọn (1 lần/ngày khi Admin mở) toàn bộ lịch sử cũ hơn 1 tháng.
                             </div>
@@ -1646,6 +1660,27 @@
         </div>
     </div>
 
+    <!-- MODAL ĐO DUNG LƯỢNG CLOUD FIRESTORE (DÀNH CHO ADMIN) -->
+    <div class="modal fade" id="cloudStorageModal" tabindex="-1" aria-labelledby="cloudStorageModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title fw-bold" id="cloudStorageModalLabel">📊 Dung Lượng Lưu Trữ Cloud Firestore</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4" id="cloudStorageModalBody">
+                    <!-- Render động bởi app.js -->
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-danger" onclick="App.handleCleanupOldHistory(this)">
+                        🧹 Dọn dữ liệu cũ (&gt; 1 tháng)
+                    </button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ========================================== -->
     <!-- SCRIPTS                                    -->
     <!-- ========================================== -->
@@ -1656,18 +1691,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261215-10"></script>
-    <script src="js/firebase-config.js?v=20261215-10"></script>
-    <script src="js/timeSimulator.js?v=20261215-10"></script>
-    <script src="js/db.js?v=20261215-10"></script>
-    <script src="js/auth.js?v=20261215-10"></script>
-    <script src="js/notificationService.js?v=20261215-10"></script>
-    <script src="js/mealService.js?v=20261215-10"></script>
-    <script src="js/adminService.js?v=20261215-10"></script>
-    <script src="js/memberService.js?v=20261215-10"></script>
-    <script src="js/chatService.js?v=20261215-10"></script>
-    <script src="js/scheduler.js?v=20261215-10"></script>
-    <script src="js/app.js?v=20261215-10"></script>
+    <script src="js/config.js?v=20261215-11"></script>
+    <script src="js/firebase-config.js?v=20261215-11"></script>
+    <script src="js/timeSimulator.js?v=20261215-11"></script>
+    <script src="js/db.js?v=20261215-11"></script>
+    <script src="js/auth.js?v=20261215-11"></script>
+    <script src="js/notificationService.js?v=20261215-11"></script>
+    <script src="js/mealService.js?v=20261215-11"></script>
+    <script src="js/adminService.js?v=20261215-11"></script>
+    <script src="js/memberService.js?v=20261215-11"></script>
+    <script src="js/chatService.js?v=20261215-11"></script>
+    <script src="js/scheduler.js?v=20261215-11"></script>
+    <script src="js/app.js?v=20261215-11"></script>
 </body>
 
 </html>

@@ -1494,6 +1494,170 @@ const DB = {
         return res;
     },
 
+    getUtf8ByteLength(str) {
+        const text = String(str || "");
+        if (typeof TextEncoder !== "undefined") {
+            return new TextEncoder().encode(text).length;
+        }
+        try {
+            return unescape(encodeURIComponent(text)).length;
+        } catch (e) {
+            return text.length * 2;
+        }
+    },
+
+    estimateFirestoreDocBytes(docPath, dataObj) {
+        const pathBytes = this.getUtf8ByteLength(docPath) + 32;
+        const jsonBytes = this.getUtf8ByteLength(JSON.stringify(dataObj || {}));
+        // Cộng nhẹ ~48 bytes overhead cho metadata & index trường cơ bản
+        return pathBytes + jsonBytes + 48;
+    },
+
+    measureLocalStorageBytes() {
+        let total = 0;
+        try {
+            if (typeof localStorage !== "undefined" && typeof localStorage.length === "number") {
+                for (let i = 0; i < localStorage.length; i++) {
+                    const key = localStorage.key(i);
+                    const val = key ? localStorage.getItem(key) : "";
+                    total += this.getUtf8ByteLength(key) + this.getUtf8ByteLength(val);
+                }
+            }
+        } catch (e) {}
+        return total;
+    },
+
+    async measureCloudStorageUsage() {
+        const localBytes = this.measureLocalStorageBytes();
+        const chatRooms = (typeof ChatService !== "undefined" && ChatService.ROOMS)
+            ? Object.keys(ChatService.ROOMS)
+            : ["general", "dutu", "priests"];
+
+        if (!this.firestore || !this.isCloudReady) {
+            const members = this.getMembers();
+            const users = this.getUsers();
+            const regs = this.getRegistrations();
+            const hists = this.getHistories();
+            const chatMap = this.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
+            let chatCount = 0;
+            let chatImageCount = 0;
+            let chatBytes = 0;
+            let chatImageBytes = 0;
+
+            chatRooms.forEach(rId => {
+                const arr = (typeof ChatService !== "undefined" && ChatService.memoryMessagesByRoom && Array.isArray(ChatService.memoryMessagesByRoom[rId]))
+                    ? ChatService.memoryMessagesByRoom[rId]
+                    : (Array.isArray(chatMap[rId]) ? chatMap[rId] : []);
+                arr.forEach(m => {
+                    chatCount++;
+                    chatBytes += this.estimateFirestoreDocBytes(`chat_rooms/${rId}/messages/${m.id || chatCount}`, m);
+                    if (m.imageData) {
+                        chatImageCount++;
+                        chatImageBytes += this.getUtf8ByteLength(m.imageData);
+                    }
+                });
+            });
+
+            const memberBytes = members.reduce((s, m, i) => s + this.estimateFirestoreDocBytes(`members/member_${m.id || i}`, m), 0);
+            const userBytes = users.reduce((s, u, i) => s + this.estimateFirestoreDocBytes(`users/${u.id || i}`, u), 0);
+            const regBytes = regs.reduce((s, r, i) => s + this.estimateFirestoreDocBytes(`registrations/${this.getRegistrationDocKey(r) || i}`, r), 0);
+            const histBytes = hists.reduce((s, h, i) => s + this.estimateFirestoreDocBytes(`histories/${h.id || i}`, h), 0);
+            const totalBytes = memberBytes + userBytes + regBytes + histBytes + chatBytes;
+
+            return {
+                success: true,
+                source: "local",
+                totalBytes,
+                quotaBytes: 1024 * 1024 * 1024,
+                totalDocs: members.length + users.length + regs.length + hists.length + chatCount,
+                localBytes,
+                breakdown: {
+                    chat: { count: chatCount, imageCount: chatImageCount, imageBytes: chatImageBytes, bytes: chatBytes },
+                    registrations: { count: regs.length, bytes: regBytes },
+                    histories: { count: hists.length, bytes: histBytes },
+                    accountsAndConfig: { count: members.length + users.length, bytes: memberBytes + userBytes }
+                }
+            };
+        }
+
+        try {
+            const [membersSnap, usersSnap, authLinksSnap, appCacheSnap, regsSnap, histsSnap, ...chatSnaps] = await Promise.all([
+                this.firestore.collection("members").get(),
+                this.firestore.collection("users").get(),
+                this.firestore.collection("auth_links").get(),
+                this.firestore.collection("app_cache").get(),
+                this.firestore.collection("registrations").get(),
+                this.firestore.collection("histories").get(),
+                ...chatRooms.map(rId =>
+                    this.firestore.collection("chat_rooms").doc(rId).collection("messages").get()
+                )
+            ]);
+
+            const sumSnap = (colPath, snap) => {
+                let count = 0;
+                let bytes = 0;
+                if (snap && typeof snap.forEach === "function") {
+                    snap.forEach(doc => {
+                        count++;
+                        bytes += this.estimateFirestoreDocBytes(`${colPath}/${doc.id}`, doc.data());
+                    });
+                }
+                return { count, bytes };
+            };
+
+            const memStat = sumSnap("members", membersSnap);
+            const usrStat = sumSnap("users", usersSnap);
+            const linkStat = sumSnap("auth_links", authLinksSnap);
+            const cacheStat = sumSnap("app_cache", appCacheSnap);
+            const regStat = sumSnap("registrations", regsSnap);
+            const histStat = sumSnap("histories", histsSnap);
+
+            let chatCount = 0;
+            let chatImageCount = 0;
+            let chatBytes = 0;
+            let chatImageBytes = 0;
+            chatSnaps.forEach((snap, idx) => {
+                const rId = chatRooms[idx];
+                if (!snap || typeof snap.forEach !== "function") return;
+                snap.forEach(doc => {
+                    const data = doc.data() || {};
+                    chatCount++;
+                    chatBytes += this.estimateFirestoreDocBytes(`chat_rooms/${rId}/messages/${doc.id}`, data);
+                    if (data.imageData) {
+                        chatImageCount++;
+                        chatImageBytes += this.getUtf8ByteLength(data.imageData);
+                    }
+                });
+            });
+
+            const accountsCount = memStat.count + usrStat.count + linkStat.count + cacheStat.count;
+            const accountsBytes = memStat.bytes + usrStat.bytes + linkStat.bytes + cacheStat.bytes;
+            const totalDocs = accountsCount + regStat.count + histStat.count + chatCount;
+            const totalBytes = accountsBytes + regStat.bytes + histStat.bytes + chatBytes;
+
+            return {
+                success: true,
+                source: "cloud",
+                totalBytes,
+                quotaBytes: 1024 * 1024 * 1024,
+                totalDocs,
+                localBytes,
+                breakdown: {
+                    chat: { count: chatCount, imageCount: chatImageCount, imageBytes: chatImageBytes, bytes: chatBytes },
+                    registrations: regStat,
+                    histories: histStat,
+                    accountsAndConfig: { count: accountsCount, bytes: accountsBytes }
+                }
+            };
+        } catch (err) {
+            console.warn("Lỗi khi đo dung lượng Cloud Firestore:", err);
+            return {
+                success: false,
+                message: "Không thể đo dung lượng Cloud lúc này (mất mạng hoặc vượt hạn mức đọc). Vui lòng thử lại!"
+            };
+        }
+    },
+
     toInternalAuthEmail(userName) {
         const clean = String(userName || "").trim().toLowerCase().replace(/\s+/g, "");
         if (!clean) return "";

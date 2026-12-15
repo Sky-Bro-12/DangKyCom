@@ -1630,6 +1630,117 @@ async handleCleanupOldHistory(btnEl) {
     }
 },
 
+formatStorageBytes(bytes) {
+    const b = Number(bytes) || 0;
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+},
+
+async handleMeasureCloudStorage(btnEl) {
+    if (!AuthService.isAdmin()) return;
+    if (typeof DB === "undefined" || typeof DB.measureCloudStorageUsage !== "function") return;
+
+    const originalHtml = btnEl ? btnEl.innerHTML : "";
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = "⏳ Đang đo...";
+    }
+
+    try {
+        const res = await DB.measureCloudStorageUsage();
+        if (!res.success) {
+            this.showToast(res.message || "Không thể đo dung lượng lúc này!", "danger");
+            return;
+        }
+
+        const totalMb = (res.totalBytes / (1024 * 1024)).toFixed(2);
+        const pct = Math.min(100, (res.totalBytes / res.quotaBytes) * 100);
+        const pctDisplay = pct < 0.01 && res.totalBytes > 0 ? "< 0.01" : pct.toFixed(2);
+        const barWidth = Math.max(pct, res.totalBytes > 0 ? 1 : 0);
+        const b = res.breakdown;
+
+        const sourceBadge = res.source === "cloud"
+            ? '<span class="badge bg-success">☁️ Đã đo trực tiếp từ Cloud Firestore</span>'
+            : '<span class="badge bg-warning text-dark">💾 Đang đo từ LocalStorage (Chưa nối Cloud)</span>';
+
+        const modalBody = document.getElementById("cloudStorageModalBody");
+        if (modalBody) {
+            modalBody.innerHTML = `
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    ${sourceBadge}
+                    <span class="small text-muted">Đã quét <strong>${res.totalDocs}</strong> tài liệu (~${res.totalDocs} lượt đọc cho lần kiểm tra này)</span>
+                </div>
+
+                <div class="p-3 rounded border bg-light mb-3">
+                    <div class="d-flex justify-content-between align-items-end mb-2">
+                        <div>
+                            <div class="small text-muted fw-bold text-uppercase">Tổng dung lượng đang sử dụng</div>
+                            <div class="fs-3 fw-bold text-primary">${this.formatStorageBytes(res.totalBytes)} <span class="fs-6 text-muted fw-normal">/ 1.024 MB (1 GiB)</span></div>
+                        </div>
+                        <span class="badge bg-primary fs-6">${pctDisplay}% (${totalMb} MB)</span>
+                    </div>
+                    <div class="progress" style="height: 14px;">
+                        <div class="progress-bar ${pct > 80 ? "bg-danger" : (pct > 50 ? "bg-warning" : "bg-success")}" role="progressbar" style="width: ${barWidth}%;"></div>
+                    </div>
+                    <div class="small text-muted mt-2">
+                        Còn trống khoảng <strong>${(1024 - parseFloat(totalMb)).toFixed(2)} MB</strong> trên gói Firebase Spark miễn phí.
+                    </div>
+                </div>
+
+                <div class="table-responsive mb-3">
+                    <table class="table table-bordered table-sm align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Loại dữ liệu</th>
+                                <th class="text-center">Số lượng</th>
+                                <th class="text-end">Dung lượng ước tính</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>💬 Trò chuyện 3 nhóm (kèm <strong>${b.chat.imageCount}</strong> hình ảnh ~${this.formatStorageBytes(b.chat.imageBytes)})</td>
+                                <td class="text-center fw-bold">${b.chat.count} tin</td>
+                                <td class="text-end fw-bold text-primary">${this.formatStorageBytes(b.chat.bytes)}</td>
+                            </tr>
+                            <tr>
+                                <td>🍽️ Danh sách đăng ký cơm</td>
+                                <td class="text-center fw-bold">${b.registrations.count} lượt</td>
+                                <td class="text-end fw-bold">${this.formatStorageBytes(b.registrations.bytes)}</td>
+                            </tr>
+                            <tr>
+                                <td>🕒 Nhật ký can thiệp Admin</td>
+                                <td class="text-center fw-bold">${b.histories.count} log</td>
+                                <td class="text-end fw-bold">${this.formatStorageBytes(b.histories.bytes)}</td>
+                            </tr>
+                            <tr>
+                                <td>👥 Thành viên, Tài khoản & Cấu hình</td>
+                                <td class="text-center fw-bold">${b.accountsAndConfig.count} bản ghi</td>
+                                <td class="text-end fw-bold">${this.formatStorageBytes(b.accountsAndConfig.bytes)}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="small text-muted">
+                    💾 Bộ nhớ tạm trên trình duyệt máy này: <strong>${this.formatStorageBytes(res.localBytes)}</strong> / ~5 MB.<br>
+                    ℹ️ Số liệu trên là kích thước dữ liệu & metadata tài liệu (chưa tính index hệ thống của Google). Nút này chỉ đo khi anh bấm vào, bình thường không tự chạy nên <strong>tốn 0 lượt đọc</strong>.
+                </div>
+            `;
+        }
+
+        const modalEl = document.getElementById("cloudStorageModal");
+        if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    } finally {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = originalHtml || "📊 Đo dung lượng Cloud";
+        }
+    }
+},
+
 // ==========================================
 // 8. MÀN HÌNH THỐNG KÊ (ADMIN STATS)
 // ==========================================
