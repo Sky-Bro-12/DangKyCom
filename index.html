@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261215-7">
+    <link rel="stylesheet" href="css/style.css?v=20261215-8">
 </head>
 
 <body>
@@ -1247,9 +1247,6 @@
                                 <button type="button" id="chatEnableNotifBtn" class="btn btn-outline-success btn-sm d-none" onclick="App.enableBrowserNotifications()">
                                     🔔 Bật thông báo (kể cả khi tắt web)
                                 </button>
-                                <button type="button" id="chatPushSetupBtn" class="btn btn-outline-secondary btn-sm d-none" onclick="App.showPushWorkerConfigModal()" title="Cài đặt Cloudflare Push Worker để báo tin khi tắt hẳn trang web">
-                                    ⚙️ Cài Push tắt web
-                                </button>
                                 <button type="button" class="btn btn-outline-primary btn-sm" onclick="App.toggleChatParticipantsPanel()">
                                     👥 Thành viên nhóm (<span id="chatParticipantsCountBadge">0</span>)
                                 </button>
@@ -1611,36 +1608,6 @@
         </div>
     </div>
 
-    <!-- MODAL CẤU HÌNH CLOUDFLARE WORKER WEB PUSH NỀN (DÀNH CHO ADMIN) -->
-    <div class="modal fade" id="pushWorkerConfigModal" tabindex="-1" aria-labelledby="pushWorkerConfigModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content shadow border-0">
-                <div class="modal-header bg-success text-white">
-                    <h5 class="modal-title fw-bold" id="pushWorkerConfigModalLabel">📡 Cài Đặt Thông Báo Đẩy Khi Tắt Web (Cloudflare Worker)</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <form id="pushWorkerConfigForm" onsubmit="event.preventDefault(); App.handleSavePushWorkerConfig();">
-                    <div class="modal-body p-4">
-                        <div class="alert alert-info small mb-3">
-                            💡 Dán đường link <strong>Cloudflare Worker</strong> (ví dụ: <code>https://dangkycom-push.xxx.workers.dev</code>) đã deploy file <code>cloudflare-worker/push-worker.js</code>. Hệ thống sẽ tự đồng bộ link này cho toàn bộ thành viên.
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label fw-bold small text-secondary">Link Cloudflare Push Worker:</label>
-                            <input type="url" id="pushWorkerUrlInput" class="form-control"
-                                placeholder="https://dangkycom-push.ten-cua-ban.workers.dev">
-                        </div>
-                        <div id="pushWorkerTestStatus" class="small mb-0 text-muted"></div>
-                    </div>
-                    <div class="modal-footer bg-light">
-                        <button type="button" class="btn btn-outline-primary" onclick="App.testPushWorkerConnection()">🔍 Kiểm tra kết nối</button>
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
-                        <button type="submit" class="btn btn-success fw-bold px-3">💾 Lưu Cấu Hình Push</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-
     <!-- ========================================== -->
     <!-- SCRIPTS                                    -->
     <!-- ========================================== -->
@@ -1651,18 +1618,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261215-7"></script>
-    <script src="js/firebase-config.js?v=20261215-7"></script>
-    <script src="js/timeSimulator.js?v=20261215-7"></script>
-    <script src="js/db.js?v=20261215-7"></script>
-    <script src="js/auth.js?v=20261215-7"></script>
-    <script src="js/notificationService.js?v=20261215-7"></script>
-    <script src="js/mealService.js?v=20261215-7"></script>
-    <script src="js/adminService.js?v=20261215-7"></script>
-    <script src="js/memberService.js?v=20261215-7"></script>
-    <script src="js/chatService.js?v=20261215-7"></script>
-    <script src="js/scheduler.js?v=20261215-7"></script>
-    <script src="js/app.js?v=20261215-7"></script>
+    <script src="js/config.js?v=20261215-8"></script>
+    <script src="js/firebase-config.js?v=20261215-8"></script>
+    <script src="js/timeSimulator.js?v=20261215-8"></script>
+    <script src="js/db.js?v=20261215-8"></script>
+    <script src="js/auth.js?v=20261215-8"></script>
+    <script src="js/notificationService.js?v=20261215-8"></script>
+    <script src="js/mealService.js?v=20261215-8"></script>
+    <script src="js/adminService.js?v=20261215-8"></script>
+    <script src="js/memberService.js?v=20261215-8"></script>
+    <script src="js/chatService.js?v=20261215-8"></script>
+    <script src="js/scheduler.js?v=20261215-8"></script>
+    <script src="js/app.js?v=20261215-8"></script>
 </body>
 
 </html>

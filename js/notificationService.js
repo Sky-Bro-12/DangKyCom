@@ -241,16 +241,16 @@ const NotificationService = {
     },
 
     getPushWorkerUrl() {
+        const staticUrl = (typeof PUSH_WORKER_CONFIG !== "undefined" && PUSH_WORKER_CONFIG.workerUrl)
+            ? PUSH_WORKER_CONFIG.workerUrl
+            : "";
         let localUrl = "";
         try {
             if (typeof DB !== "undefined" && typeof CONFIG !== "undefined" && CONFIG.STORAGE_KEYS && CONFIG.STORAGE_KEYS.PUSH_WORKER_URL) {
                 localUrl = DB.get(CONFIG.STORAGE_KEYS.PUSH_WORKER_URL, "") || "";
             }
         } catch (e) {}
-        const staticUrl = (typeof PUSH_WORKER_CONFIG !== "undefined" && PUSH_WORKER_CONFIG.workerUrl)
-            ? PUSH_WORKER_CONFIG.workerUrl
-            : "";
-        return String(localUrl || staticUrl || "").trim().replace(/\/+$/, "");
+        return String(staticUrl || localUrl || "").trim().replace(/\/+$/, "");
     },
 
     getVapidPublicKey() {

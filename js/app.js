@@ -2920,73 +2920,6 @@ initServiceWorkerAndBackgroundPush() {
     }
 },
 
-showPushWorkerConfigModal() {
-    if (!AuthService.isAdmin()) return;
-    const input = document.getElementById("pushWorkerUrlInput");
-    const statusEl = document.getElementById("pushWorkerTestStatus");
-    if (input) {
-        input.value = (typeof NotificationService !== "undefined" ? NotificationService.getPushWorkerUrl() : "") || "";
-    }
-    if (statusEl) {
-        statusEl.textContent = input && input.value
-            ? "Đã có link Worker. Anh có thể bấm Kiểm tra kết nối hoặc cập nhật link mới."
-            : "Chưa có link Cloudflare Worker. Dán link workers.dev sau khi deploy file push-worker.js.";
-    }
-    const modalEl = document.getElementById("pushWorkerConfigModal");
-    if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
-        bootstrap.Modal.getOrCreateInstance(modalEl).show();
-    }
-},
-
-async testPushWorkerConnection() {
-    const input = document.getElementById("pushWorkerUrlInput");
-    const statusEl = document.getElementById("pushWorkerTestStatus");
-    const cleanUrl = String(input ? input.value : "").trim().replace(/\/+$/, "");
-    if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://localhost")) {
-        if (statusEl) statusEl.innerHTML = `<span class="text-danger fw-bold">❌ Link phải bắt đầu bằng https://</span>`;
-        return;
-    }
-    if (statusEl) statusEl.innerHTML = `<span class="text-info">⏳ Đang kiểm tra kết nối Worker...</span>`;
-    try {
-        const res = await fetch(`${cleanUrl}/health`);
-        const json = await res.json();
-        if (res.ok && json.ok && json.configured) {
-            if (statusEl) statusEl.innerHTML = `<span class="text-success fw-bold">✅ Worker hoạt động tốt & đã cấu hình đủ PUSH_SUBS + VAPID keys!</span>`;
-        } else if (res.ok && json.ok) {
-            if (statusEl) statusEl.innerHTML = `<span class="text-warning fw-bold">⚠️ Đã nối tới Worker nhưng thiếu biến PUSH_SUBS hoặc VAPID keys trên Cloudflare.</span>`;
-        } else {
-            if (statusEl) statusEl.innerHTML = `<span class="text-danger fw-bold">❌ Worker trả về lỗi HTTP ${res.status}.</span>`;
-        }
-    } catch (e) {
-        if (statusEl) statusEl.innerHTML = `<span class="text-danger fw-bold">❌ Không thể kết nối Worker: ${this.escapeHtml(e.message)}</span>`;
-    }
-},
-
-async handleSavePushWorkerConfig() {
-    if (!AuthService.isAdmin()) return;
-    const input = document.getElementById("pushWorkerUrlInput");
-    const cleanUrl = String(input ? input.value : "").trim().replace(/\/+$/, "");
-    if (cleanUrl && !cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://localhost")) {
-        this.showToast("Link Cloudflare Worker phải bắt đầu bằng https://", "warning");
-        return;
-    }
-
-    const res = await DB.savePushWorkerUrlToCloud(cleanUrl);
-    if (res.ok || !DB.isCloudReady) {
-        this.showToast(cleanUrl ? "✅ Đã lưu & đồng bộ link Cloudflare Push Worker cho mọi thành viên!" : "Đã xóa cấu hình Push Worker.", "success");
-        const modalEl = document.getElementById("pushWorkerConfigModal");
-        if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
-            const modal = bootstrap.Modal.getInstance(modalEl);
-            if (modal) modal.hide();
-        }
-        if (cleanUrl && typeof NotificationService !== "undefined" && NotificationService.getPermission() === "granted") {
-            NotificationService.subscribeBackgroundPushAsync().catch(() => {});
-        }
-    } else {
-        this.showToast("Không thể lưu cấu hình Push Worker lên Cloud!", "danger");
-    }
-},
-
 startCountdownTimer() {
     if (this.countdownInterval) {
         clearInterval(this.countdownInterval);
@@ -3806,11 +3739,6 @@ renderChatView() {
     if (notifBtn && notifBtn.classList && typeof NotificationService !== "undefined") {
         const perm = NotificationService.getPermission();
         notifBtn.classList.toggle("d-none", perm !== "default" && perm !== "prompt");
-    }
-
-    const setupBtn = document.getElementById("chatPushSetupBtn");
-    if (setupBtn && setupBtn.classList) {
-        setupBtn.classList.toggle("d-none", !AuthService.isAdmin());
     }
 
     this.renderChatRoomSidebar();
