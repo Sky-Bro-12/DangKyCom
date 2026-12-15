@@ -200,6 +200,11 @@ const App = {
             this.stopPublicStatsAutoRefresh();
         }
 
+        const mainContainer = document.querySelector("main.container");
+        if (mainContainer && mainContainer.classList) {
+            mainContainer.classList.toggle("container-wide-members", viewName === "admin-members");
+        }
+
         // Ẩn tất cả các view
         document.querySelectorAll(".app-view").forEach(el => el.classList.add("d-none"));
 
@@ -3046,7 +3051,7 @@ renderAdminMembers() {
             : '<span class="badge bg-danger">Đã khóa</span>'}
                 </td>
                 <td>
-                    <div class="d-flex justify-content-center gap-1">
+                    <div class="d-flex justify-content-center gap-1 member-actions-wrap">
                         <button class="btn btn-sm btn-outline-primary"
                                 onclick="App.showEditMemberModal(${m.id})" title="Chỉnh sửa thông tin thành viên (Họ tên, Vai trò, Phòng/Tổ, Tài khoản, Mật khẩu)">
                             ✏️ Sửa
