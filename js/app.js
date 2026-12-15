@@ -3018,31 +3018,45 @@ renderAdminMembers() {
         return;
     }
 
-    tbody.innerHTML = members.map(m => `
+    const getAutoShrinkStyle = (text, thresholds) => {
+        const len = String(text || "").length;
+        for (const [minLen, fontSize] of thresholds) {
+            if (len >= minLen) return ` style="font-size: ${fontSize};"`;
+        }
+        return "";
+    };
+
+    tbody.innerHTML = members.map(m => {
+        const nameStyle = getAutoShrinkStyle(m.fullName, [[32, "0.66rem"], [27, "0.72rem"], [22, "0.78rem"]]);
+        const nickStyle = getAutoShrinkStyle(m.nickname, [[18, "0.64rem"], [13, "0.70rem"]]);
+        const deptStyle = getAutoShrinkStyle(m.department, [[16, "0.64rem"], [12, "0.70rem"]]);
+        const userStyle = getAutoShrinkStyle(m.userName, [[26, "0.68rem"], [20, "0.74rem"]]);
+        const passStyle = getAutoShrinkStyle(m.password, [[24, "0.68rem"], [19, "0.74rem"]]);
+        return `
             <tr>
                 <td class="text-center">
-                    <span class="badge bg-light text-dark border px-2 py-1 fw-bold fs-6">#${m.code || m.id}</span>
+                    <span class="badge bg-light text-dark border fw-bold">#${m.code || m.id}</span>
                 </td>
                 <td class="text-start">
-                    <span class="fw-bold text-dark">${this.escapeHtml(m.fullName)}</span>
+                    <span class="fw-bold text-dark"${nameStyle}>${this.escapeHtml(m.fullName)}</span>
                 </td>
                 <td class="text-center">
-                    ${m.nickname ? `<span class="badge bg-info bg-opacity-10 text-dark border border-info">${this.escapeHtml(m.nickname)}</span>` : `<span class="text-muted small">-</span>`}
+                    ${m.nickname ? `<span class="badge bg-info bg-opacity-10 text-dark border border-info"${nickStyle}>${this.escapeHtml(m.nickname)}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
                 <td class="text-center">
                     <span class="badge ${m.roleInfo.badgeClass}">${m.roleInfo.icon} ${this.escapeHtml(m.roleInfo.label)}</span>
                 </td>
                 <td class="text-center">
-                    ${m.department ? `<span class="badge bg-light text-dark border">${this.escapeHtml(m.department)}</span>` : `<span class="text-muted small">-</span>`}
+                    ${m.department ? `<span class="badge bg-light text-dark border"${deptStyle}>${this.escapeHtml(m.department)}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
                 <td>
                     ${m.hasAccount
-            ? `<code class="fw-bold text-primary">${this.escapeHtml(m.userName)}</code>`
+            ? `<code class="fw-bold text-primary"${userStyle}>${this.escapeHtml(m.userName)}</code>`
             : '<span class="badge bg-secondary">Chưa cấp</span>'}
                 </td>
                 <td>
                     ${m.password
-            ? `<code class="text-secondary">${this.escapeHtml(m.password)}</code>`
+            ? `<code class="text-secondary"${passStyle}>${this.escapeHtml(m.password)}</code>`
             : '<span class="text-muted small">Chưa có</span>'}
                 </td>
                 <td>
@@ -3067,7 +3081,8 @@ renderAdminMembers() {
                     </div>
                 </td>
             </tr>
-        `).join("");
+        `;
+    }).join("");
 },
 
 handleAddMember() {

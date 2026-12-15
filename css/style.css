@@ -79,28 +79,40 @@ main {
     vertical-align: middle;
 }
 
-/* Mở rộng khung chứa & bảng Quản lý thành viên để hiển thị rộng rãi, không cắt cột thao tác */
+/* Mở rộng khung chứa & thu gọn từng ô ở bảng Quản lý thành viên thành 1 dòng */
 @media (min-width: 992px) {
     main.container.container-wide-members,
     main.container:has(#view-admin-members:not(.d-none)) {
-        max-width: min(1540px, 98vw);
+        max-width: min(1560px, 98vw);
     }
 }
 
 .admin-members-table th,
 .admin-members-table td {
-    padding: 0.72rem 0.45rem;
-    font-size: 0.94rem;
+    padding: 0.48rem 0.35rem;
+    font-size: 0.84rem;
+    white-space: nowrap !important;
+}
+
+.admin-members-table .badge {
+    font-size: 0.76rem;
+    padding: 0.28em 0.48em;
+    white-space: nowrap !important;
 }
 
 .admin-members-table code {
-    font-size: 0.88rem;
-    white-space: nowrap;
+    font-size: 0.82rem;
+    white-space: nowrap !important;
 }
 
 .admin-members-table .member-actions-wrap,
 .admin-members-table .member-actions-wrap .btn {
-    white-space: nowrap;
+    white-space: nowrap !important;
+}
+
+.admin-members-table .member-actions-wrap .btn {
+    font-size: 0.76rem;
+    padding: 0.2rem 0.42rem;
 }
 
 /* Hiển thị thống nhất định dạng ngày dd/mm/yyyy cho mọi ô chọn ngày */
