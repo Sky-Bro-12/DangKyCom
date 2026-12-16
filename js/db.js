@@ -39,6 +39,9 @@ const DB = {
     LAST_AUTO_CLEANUP_KEY: "meal_app_last_auto_cleanup_date",
     LAST_CLOUD_SYNC_AT_KEY: "meal_app_last_cloud_sync_at",
     MONTHLY_EGRESS_KEY: "meal_app_monthly_egress_stats",
+    CLOUD_MEASURE_LOCK_KEY: "meal_app_last_cloud_measure_at",
+    CLOUD_MEASURE_COOLDOWN_MS: 3 * 24 * 60 * 60 * 1000,
+    _cloudMeasureLockSynced: false,
 
     // ==========================================
     // 1. TẦNG BỘ NHỚ ĐỆM CỤC BỘ (LOCAL CACHE)
@@ -1623,7 +1626,159 @@ const DB = {
         };
     },
 
-    async measureCloudStorageUsage() {
+    getCurrentTimeMs() {
+        if (typeof TimeSimulator !== "undefined" && typeof TimeSimulator.now === "function") {
+            const d = TimeSimulator.now();
+            if (d instanceof Date && !Number.isNaN(d.getTime())) {
+                return d.getTime();
+            }
+        }
+        return Date.now();
+    },
+
+    formatCooldownRemaining(remainingMs) {
+        const totalMinutes = Math.max(1, Math.ceil(Number(remainingMs || 0) / 60000));
+        const days = Math.floor(totalMinutes / (24 * 60));
+        const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+        const mins = totalMinutes % 60;
+        if (days > 0) {
+            return hours > 0 ? `${days} ngày ${hours} giờ` : `${days} ngày`;
+        }
+        if (hours > 0) {
+            return mins > 0 ? `${hours} giờ ${mins} phút` : `${hours} giờ`;
+        }
+        return `${totalMinutes} phút`;
+    },
+
+    formatUnlockDateTime(timestampMs) {
+        const d = new Date(Number(timestampMs || 0));
+        if (Number.isNaN(d.getTime())) return "";
+        if (typeof TimeSimulator !== "undefined" && typeof TimeSimulator.formatDateTimeDisplay === "function") {
+            return TimeSimulator.formatDateTimeDisplay(d);
+        }
+        const day = String(d.getDate()).padStart(2, "0");
+        const month = String(d.getMonth() + 1).padStart(2, "0");
+        const year = d.getFullYear();
+        const hours = String(d.getHours()).padStart(2, "0");
+        const mins = String(d.getMinutes()).padStart(2, "0");
+        return `${day}/${month}/${year} ${hours}:${mins}`;
+    },
+
+    getLastCloudMeasureAt() {
+        try {
+            const raw = localStorage.getItem(this.CLOUD_MEASURE_LOCK_KEY);
+            const parsed = Number(raw);
+            return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+        } catch (e) {
+            return 0;
+        }
+    },
+
+    setLastCloudMeasureAtLocal(timestampMs) {
+        const clean = Number(timestampMs);
+        if (!Number.isFinite(clean) || clean <= 0) return false;
+        try {
+            localStorage.setItem(this.CLOUD_MEASURE_LOCK_KEY, String(Math.floor(clean)));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
+    getCloudMeasureCooldownState(nowMs = this.getCurrentTimeMs()) {
+        const cooldownMs = this.CLOUD_MEASURE_COOLDOWN_MS;
+        const lastMeasureAt = this.getLastCloudMeasureAt();
+        if (!lastMeasureAt || nowMs >= lastMeasureAt + cooldownMs) {
+            return {
+                locked: false,
+                cooldownMs,
+                lastMeasureAt,
+                unlockAt: 0,
+                remainingMs: 0,
+                remainingLabel: "",
+                unlockDisplay: ""
+            };
+        }
+        const unlockAt = lastMeasureAt + cooldownMs;
+        const remainingMs = Math.max(0, unlockAt - nowMs);
+        return {
+            locked: true,
+            cooldownMs,
+            lastMeasureAt,
+            unlockAt,
+            remainingMs,
+            remainingLabel: this.formatCooldownRemaining(remainingMs),
+            unlockDisplay: this.formatUnlockDateTime(unlockAt)
+        };
+    },
+
+    async syncCloudMeasureLockFromCloud(forceCheck = false) {
+        if (!this.firestore || !this.isCloudReady) return this.getCloudMeasureCooldownState();
+        if (!forceCheck && typeof AuthService !== "undefined" && typeof AuthService.isAdmin === "function" && !AuthService.isAdmin()) {
+            return this.getCloudMeasureCooldownState();
+        }
+        try {
+            const colRef = this.firestore.collection("app_cache");
+            if (colRef && typeof colRef.doc === "function") {
+                const docRef = colRef.doc("cloud_measure_meta");
+                if (docRef && typeof docRef.get === "function") {
+                    const snap = await docRef.get();
+                    const cloudData = snap && snap.exists && typeof snap.data === "function" ? snap.data() : null;
+                    const cloudTs = cloudData ? Number(cloudData.lastMeasureAt) : 0;
+                    const localTs = this.getLastCloudMeasureAt();
+                    if (Number.isFinite(cloudTs) && cloudTs > localTs) {
+                        this.setLastCloudMeasureAtLocal(cloudTs);
+                        if (typeof window !== "undefined" && window.dispatchEvent) {
+                            window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "cloud_measure_meta" } }));
+                        }
+                    }
+                }
+            }
+        } catch (e) {}
+        this._cloudMeasureLockSynced = true;
+        return this.getCloudMeasureCooldownState();
+    },
+
+    async saveCloudMeasureTimestamp(timestampMs = this.getCurrentTimeMs(), syncToCloud = true) {
+        const cleanTs = Math.floor(Number(timestampMs) || this.getCurrentTimeMs());
+        this.setLastCloudMeasureAtLocal(cleanTs);
+        if (!syncToCloud || !this.firestore || !this.isCloudReady) return true;
+        try {
+            const colRef = this.firestore.collection("app_cache");
+            if (colRef && typeof colRef.doc === "function") {
+                const docRef = colRef.doc("cloud_measure_meta");
+                if (docRef && typeof docRef.set === "function") {
+                    await docRef.set({
+                        lastMeasureAt: cleanTs,
+                        updatedAt: cleanTs
+                    }, { merge: true });
+                }
+            }
+        } catch (e) {
+            console.warn("Không thể lưu mốc khóa đo dung lượng lên Cloud:", e);
+        }
+        return true;
+    },
+
+    async measureCloudStorageUsage(options = {}) {
+        const enforceCooldown = Boolean(options && options.enforceCooldown === true);
+        const recordLock = !(options && options.recordLock === false);
+
+        if (enforceCooldown) {
+            let cooldown = this.getCloudMeasureCooldownState();
+            if (!cooldown.locked && !this._cloudMeasureLockSynced && this.firestore && this.isCloudReady) {
+                cooldown = await this.syncCloudMeasureLockFromCloud(true);
+            }
+            if (cooldown.locked) {
+                return {
+                    success: false,
+                    locked: true,
+                    cooldown,
+                    message: `🔒 Nút đo dung lượng đang tạm khóa 3 ngày để tránh đầy băng thông. Vui lòng đợi thêm ${cooldown.remainingLabel} (mở khóa lúc ${cooldown.unlockDisplay}).`
+                };
+            }
+        }
+
         const localBytes = this.measureLocalStorageBytes();
         const chatRooms = (typeof ChatService !== "undefined" && ChatService.ROOMS)
             ? Object.keys(ChatService.ROOMS)
@@ -1670,6 +1825,9 @@ const DB = {
             const histBytes = hists.reduce((s, h, i) => s + this.estimateFirestoreDocBytes(`histories/${h.id || i}`, h), 0);
             const totalBytes = memberBytes + userBytes + regBytes + histBytes + chatBytes;
             const activeMembers = members.filter(m => m.isActive !== false);
+            if (recordLock) {
+                await this.saveCloudMeasureTimestamp(this.getCurrentTimeMs(), false);
+            }
 
             return {
                 success: true,
@@ -1679,6 +1837,7 @@ const DB = {
                 quotaBytes: 1024 * 1024 * 1024,
                 totalDocs: members.length + users.length + regs.length + hists.length + chatCount,
                 localBytes,
+                cooldown: this.getCloudMeasureCooldownState(),
                 bandwidth: this.buildBandwidthEstimate({
                     activeMembers,
                     chatByRoom,
@@ -1774,6 +1933,10 @@ const DB = {
             this.trackCloudEgressBytes("chat", chatBytes);
             this.trackCloudEgressBytes("other", totalBytes - chatBytes);
 
+            if (recordLock) {
+                await this.saveCloudMeasureTimestamp(this.getCurrentTimeMs(), true);
+            }
+
             return {
                 success: true,
                 source: "cloud",
@@ -1782,6 +1945,7 @@ const DB = {
                 quotaBytes: 1024 * 1024 * 1024,
                 totalDocs,
                 localBytes,
+                cooldown: this.getCloudMeasureCooldownState(),
                 bandwidth: this.buildBandwidthEstimate({
                     activeMembers: cloudActiveMembers,
                     chatByRoom,

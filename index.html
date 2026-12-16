@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261215-13">
+    <link rel="stylesheet" href="css/style.css?v=20261215-14">
 </head>
 
 <body>
@@ -550,9 +550,10 @@
                         </div>
                         <div class="col-md-8 text-md-end">
                             <div class="d-flex flex-wrap justify-content-md-end gap-2">
-                                <button type="button" class="btn btn-outline-primary btn-sm fw-bold"
+                                <button type="button" class="btn btn-outline-primary btn-sm fw-bold admin-measure-cloud-btn"
+                                    data-default-label="📊 Đo dung lượng Cloud"
                                     onclick="App.handleMeasureCloudStorage(this)"
-                                    title="Đo tổng dung lượng dữ liệu thực tế đang lưu trên Firebase Cloud">
+                                    title="Đo tổng dung lượng dữ liệu & băng thông thực tế trên Firebase Cloud (tối đa 1 lần / 3 ngày)">
                                     📊 Đo dung lượng Cloud
                                 </button>
                                 <button type="button" class="btn btn-outline-danger btn-sm fw-bold admin-cleanup-history-btn"
@@ -679,9 +680,10 @@
                         </div>
                         <div class="col-md-8 text-md-end">
                             <div class="d-flex flex-wrap justify-content-md-end gap-2">
-                                <button type="button" class="btn btn-outline-primary fw-bold"
+                                <button type="button" class="btn btn-outline-primary fw-bold admin-measure-cloud-btn"
+                                    data-default-label="📊 Đo Dung Lượng Cloud"
                                     onclick="App.handleMeasureCloudStorage(this)"
-                                    title="Đo tổng dung lượng dữ liệu thực tế đang lưu trên Firebase Cloud">
+                                    title="Đo tổng dung lượng dữ liệu & băng thông thực tế trên Firebase Cloud (tối đa 1 lần / 3 ngày)">
                                     📊 Đo Dung Lượng Cloud
                                 </button>
                                 <button type="button" id="adminCleanupOldHistoryBtn" class="btn btn-outline-danger fw-bold admin-cleanup-history-btn"
@@ -1691,18 +1693,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261215-13"></script>
-    <script src="js/firebase-config.js?v=20261215-13"></script>
-    <script src="js/timeSimulator.js?v=20261215-13"></script>
-    <script src="js/db.js?v=20261215-13"></script>
-    <script src="js/auth.js?v=20261215-13"></script>
-    <script src="js/notificationService.js?v=20261215-13"></script>
-    <script src="js/mealService.js?v=20261215-13"></script>
-    <script src="js/adminService.js?v=20261215-13"></script>
-    <script src="js/memberService.js?v=20261215-13"></script>
-    <script src="js/chatService.js?v=20261215-13"></script>
-    <script src="js/scheduler.js?v=20261215-13"></script>
-    <script src="js/app.js?v=20261215-13"></script>
+    <script src="js/config.js?v=20261215-14"></script>
+    <script src="js/firebase-config.js?v=20261215-14"></script>
+    <script src="js/timeSimulator.js?v=20261215-14"></script>
+    <script src="js/db.js?v=20261215-14"></script>
+    <script src="js/auth.js?v=20261215-14"></script>
+    <script src="js/notificationService.js?v=20261215-14"></script>
+    <script src="js/mealService.js?v=20261215-14"></script>
+    <script src="js/adminService.js?v=20261215-14"></script>
+    <script src="js/memberService.js?v=20261215-14"></script>
+    <script src="js/chatService.js?v=20261215-14"></script>
+    <script src="js/scheduler.js?v=20261215-14"></script>
+    <script src="js/app.js?v=20261215-14"></script>
 </body>
 
 </html>

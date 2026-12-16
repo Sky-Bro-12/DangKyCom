@@ -84,7 +84,11 @@ const App = {
         if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.getCurrentUser() && typeof DB.ensureChatPushSyncStarted === "function") {
             DB.ensureChatPushSyncStarted();
         }
+        if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.isAdmin() && typeof DB.syncCloudMeasureLockFromCloud === "function") {
+            DB.syncCloudMeasureLockFromCloud().then(() => this.updateCloudMeasureButtonsState());
+        }
         this.renderChatPushNotifications();
+        this.updateCloudMeasureButtonsState();
     },
 
     bindEvents() {
@@ -94,9 +98,13 @@ const App = {
                 this.chatPushAlerts = [];
                 this.notifiedChatMessageIds.clear();
                 this.isChatPushMinimized = false;
+                if (typeof DB !== "undefined") DB._cloudMeasureLockSynced = false;
             } else {
                 if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureChatPushSyncStarted === "function") {
                     DB.ensureChatPushSyncStarted();
+                }
+                if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.isAdmin() && typeof DB.syncCloudMeasureLockFromCloud === "function") {
+                    DB.syncCloudMeasureLockFromCloud().then(() => this.updateCloudMeasureButtonsState());
                 }
                 if (typeof NotificationService !== "undefined" && NotificationService.getPermission() === "granted") {
                     NotificationService.subscribeBackgroundPushAsync().catch(() => {});
@@ -105,6 +113,7 @@ const App = {
             this.handleRouting();
             this.renderEarlyMealPushNotifications();
             this.renderChatPushNotifications();
+            this.updateCloudMeasureButtonsState();
         });
 
         // Lắng nghe thay đổi giờ hệ thống
@@ -122,6 +131,10 @@ const App = {
         // Lắng nghe dữ liệu đồng bộ từ Google Cloud Firestore (cập nhật thông minh tránh gián đoạn thao tác)
         window.addEventListener("cloud-data-updated", (e) => {
             const col = e && e.detail ? e.detail.collection : null;
+            if (col === "cloud_measure_meta") {
+                this.updateCloudMeasureButtonsState();
+                return;
+            }
             if (col === "meal_deadlines" && typeof NotificationService !== "undefined" && NotificationService.getPermission() === "granted" && AuthService.getCurrentUser()) {
                 NotificationService.subscribeBackgroundPushAsync().catch(() => {});
             }
@@ -1410,6 +1423,10 @@ renderMealHistory() {
 // 5. MÀN HÌNH QUẢN LÝ ĐĂNG KÝ CƠM (ADMIN)
 // ==========================================
 renderAdminMeals(dateStr) {
+    this.updateCloudMeasureButtonsState();
+    if (typeof DB !== "undefined" && DB.isCloudReady && !DB._cloudMeasureLockSynced && typeof DB.syncCloudMeasureLockFromCloud === "function") {
+        DB.syncCloudMeasureLockFromCloud().then(() => this.updateCloudMeasureButtonsState());
+    }
     this.activeAdminDate = dateStr || TimeSimulator.getTodayString();
     document.getElementById("adminMealDate").value = this.activeAdminDate;
 
@@ -1545,6 +1562,10 @@ submitAdminOverride() {
 // 7. MÀN HÌNH LỊCH SỬ THAY ĐỔI (AUDIT LOG)
 // ==========================================
 renderAdminHistory(dateStr) {
+    this.updateCloudMeasureButtonsState();
+    if (typeof DB !== "undefined" && DB.isCloudReady && !DB._cloudMeasureLockSynced && typeof DB.syncCloudMeasureLockFromCloud === "function") {
+        DB.syncCloudMeasureLockFromCloud().then(() => this.updateCloudMeasureButtonsState());
+    }
     const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
     document.getElementById("adminHistoryDate").value = targetDate;
 
@@ -1637,20 +1658,55 @@ formatStorageBytes(bytes) {
     return `${(b / (1024 * 1024)).toFixed(2)} MB`;
 },
 
+updateCloudMeasureButtonsState() {
+    if (typeof document === "undefined" || typeof DB === "undefined" || typeof DB.getCloudMeasureCooldownState !== "function") return;
+    const state = DB.getCloudMeasureCooldownState();
+    const btns = document.querySelectorAll(".admin-measure-cloud-btn");
+    btns.forEach(btn => {
+        const defaultLabel = btn.getAttribute("data-default-label") || "📊 Đo dung lượng Cloud";
+        if (state.locked) {
+            btn.disabled = true;
+            btn.classList.remove("btn-outline-primary");
+            btn.classList.add("btn-outline-secondary");
+            btn.innerHTML = `🔒 Khóa đo Cloud (còn ${state.remainingLabel})`;
+            btn.title = `Nút đo dung lượng đang tạm khóa 3 ngày để tránh đầy băng thông. Mở khóa lại vào lúc ${state.unlockDisplay}`;
+        } else {
+            btn.disabled = false;
+            btn.classList.remove("btn-outline-secondary");
+            btn.classList.add("btn-outline-primary");
+            btn.innerHTML = defaultLabel;
+            btn.title = "Đo tổng dung lượng lưu trữ & băng thông thực tế trên Firebase Cloud (tối đa 1 lần / 3 ngày)";
+        }
+    });
+},
+
 async handleMeasureCloudStorage(btnEl) {
     if (!AuthService.isAdmin()) return;
     if (typeof DB === "undefined" || typeof DB.measureCloudStorageUsage !== "function") return;
 
-    const originalHtml = btnEl ? btnEl.innerHTML : "";
-    if (btnEl) {
-        btnEl.disabled = true;
-        btnEl.innerHTML = "⏳ Đang đo...";
+    if (typeof DB.getCloudMeasureCooldownState === "function") {
+        const preCheck = DB.getCloudMeasureCooldownState();
+        if (preCheck.locked) {
+            this.updateCloudMeasureButtonsState();
+            this.showToast(
+                `🔒 Nút đo dung lượng đang tạm khóa 3 ngày để hạn chế bấm nhiều lần làm đầy băng thông! Vui lòng đợi thêm <b>${preCheck.remainingLabel}</b> (mở khóa lúc <b>${preCheck.unlockDisplay}</b>).`,
+                "warning"
+            );
+            return;
+        }
     }
 
+    const allBtns = typeof document !== "undefined" ? Array.from(document.querySelectorAll(".admin-measure-cloud-btn")) : [];
+    if (btnEl && !allBtns.includes(btnEl)) allBtns.push(btnEl);
+    allBtns.forEach(b => {
+        b.disabled = true;
+        b.innerHTML = "⏳ Đang đo...";
+    });
+
     try {
-        const res = await DB.measureCloudStorageUsage();
+        const res = await DB.measureCloudStorageUsage({ enforceCooldown: true });
         if (!res.success) {
-            this.showToast(res.message || "Không thể đo dung lượng lúc này!", "danger");
+            this.showToast(res.message || "Không thể đo dung lượng lúc này!", res.locked ? "warning" : "danger");
             return;
         }
 
@@ -1769,6 +1825,7 @@ async handleMeasureCloudStorage(btnEl) {
 
                 <div class="small text-muted">
                     💾 Bộ nhớ tạm trên trình duyệt máy này: <strong>${this.formatStorageBytes(res.localBytes)}</strong> / ~5 MB.<br>
+                    ${res.cooldown && res.cooldown.locked ? `🔒 Nút đo dung lượng vừa được khóa <strong>3 ngày</strong> để tránh bấm nhiều lần làm tốn băng thông (mở khóa lại lúc <strong>${res.cooldown.unlockDisplay}</strong>).<br>` : ""}
                     ℹ️ Dung lượng là kích thước dữ liệu & metadata tài liệu (chưa tính index hệ thống của Google); băng thông trên máy này được đo từ dữ liệu tải thực tế, còn số cộng đoàn là mức ước tính theo số thành viên.
                 </div>
             `;
@@ -1779,10 +1836,7 @@ async handleMeasureCloudStorage(btnEl) {
             bootstrap.Modal.getOrCreateInstance(modalEl).show();
         }
     } finally {
-        if (btnEl) {
-            btnEl.disabled = false;
-            btnEl.innerHTML = originalHtml || "📊 Đo dung lượng Cloud";
-        }
+        this.updateCloudMeasureButtonsState();
     }
 },
 
@@ -3153,6 +3207,10 @@ updateLiveCountdowns() {
 
     if (needsLockRefresh && this.currentView === "meal-register") {
         this.renderMealRegister(this.activeMealDate);
+    }
+
+    if (this.currentView === "admin-meals" || this.currentView === "admin-history") {
+        this.updateCloudMeasureButtonsState();
     }
 
     // 2. Kiểm tra nhắc nhở trình duyệt nếu là Member
