@@ -58,7 +58,11 @@ const DB = {
 
     set(key, value) {
         try {
-            localStorage.setItem(key, JSON.stringify(value));
+            const serialized = JSON.stringify(value);
+            if (localStorage.getItem(key) === serialized) {
+                return true;
+            }
+            localStorage.setItem(key, serialized);
             return true;
         } catch (e) {
             console.error(`Lỗi khi ghi ${key} vào localStorage:`, e);
@@ -505,24 +509,36 @@ const DB = {
                 let updated = false;
 
                 if (data.deadlines) {
-                    this.set(CONFIG.STORAGE_KEYS.MEAL_DEADLINES, data.deadlines);
-                    if (typeof applyMealDeadlines === "function") {
-                        applyMealDeadlines(data.deadlines);
+                    const prevRaw = JSON.stringify(this.get(CONFIG.STORAGE_KEYS.MEAL_DEADLINES, null));
+                    const nextRaw = JSON.stringify(data.deadlines);
+                    if (prevRaw !== nextRaw) {
+                        this.set(CONFIG.STORAGE_KEYS.MEAL_DEADLINES, data.deadlines);
+                        if (typeof applyMealDeadlines === "function") {
+                            applyMealDeadlines(data.deadlines);
+                        }
+                        updated = true;
                     }
-                    updated = true;
                 }
 
                 if (data.mealTimes) {
-                    this.set(CONFIG.STORAGE_KEYS.MEAL_TIMES, data.mealTimes);
-                    if (typeof applyMealTimes === "function") {
-                        applyMealTimes(data.mealTimes);
+                    const prevRaw = JSON.stringify(this.get(CONFIG.STORAGE_KEYS.MEAL_TIMES, null));
+                    const nextRaw = JSON.stringify(data.mealTimes);
+                    if (prevRaw !== nextRaw) {
+                        this.set(CONFIG.STORAGE_KEYS.MEAL_TIMES, data.mealTimes);
+                        if (typeof applyMealTimes === "function") {
+                            applyMealTimes(data.mealTimes);
+                        }
+                        updated = true;
                     }
-                    updated = true;
                 }
 
                 if (typeof data.pushWorkerUrl === "string") {
-                    this.set(CONFIG.STORAGE_KEYS.PUSH_WORKER_URL, data.pushWorkerUrl.trim());
-                    updated = true;
+                    const nextUrl = data.pushWorkerUrl.trim();
+                    const prevUrl = String(this.get(CONFIG.STORAGE_KEYS.PUSH_WORKER_URL, "") || "").trim();
+                    if (prevUrl !== nextUrl) {
+                        this.set(CONFIG.STORAGE_KEYS.PUSH_WORKER_URL, nextUrl);
+                        updated = true;
+                    }
                 }
 
                 if (updated) {
@@ -660,8 +676,9 @@ const DB = {
             .doc(roomId)
             .collection("messages")
             .orderBy("createdAt", "desc")
-            .limit(100);
+            .limit(40);
 
+        let prevRoomMsgSignature = null;
         this.chatRoomUnsub = msgQuery.onSnapshot(snapshot => {
             this.trackSnapshotEgress(`chat_rooms/${roomId}/messages`, snapshot, "chat");
             const messages = [];
@@ -671,12 +688,18 @@ const DB = {
             });
             messages.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
 
-            if (typeof ChatService !== "undefined") {
-                ChatService.saveRoomMessagesLocal(roomId, messages);
-            } else {
-                const allMap = this.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
-                allMap[roomId] = messages;
-                this.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap);
+            const nextSig = messages.map(m => `${m.id}:${m.createdAt || 0}:${m.imageData ? 1 : 0}`).join("|");
+            const changed = nextSig !== prevRoomMsgSignature;
+            prevRoomMsgSignature = nextSig;
+
+            if (changed) {
+                if (typeof ChatService !== "undefined") {
+                    ChatService.saveRoomMessagesLocal(roomId, messages);
+                } else {
+                    const allMap = this.get(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, {});
+                    allMap[roomId] = messages;
+                    this.set(CONFIG.STORAGE_KEYS.CHAT_MESSAGES, allMap);
+                }
             }
 
             if (messages.length > 0) {
@@ -692,7 +715,7 @@ const DB = {
                 this.chatPushInitializedRooms.add(roomId);
             }
 
-            if (typeof window !== "undefined") {
+            if (changed && typeof window !== "undefined") {
                 window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "chat_messages", roomId } }));
             }
         }, err => {
@@ -748,13 +771,19 @@ const DB = {
                 }
                 const doc = snapshot.docs[0];
                 const latestMsg = { ...doc.data(), id: doc.data().id || doc.id };
-                this.trackCloudEgressBytes("chat", this.estimateFirestoreDocBytes(`chat_rooms/${roomId}/messages/${doc.id}`, latestMsg));
+                const isRoomOpen = this.activeChatSyncRoomId === roomId;
                 const prevId = this.chatPushLatestIds[roomId];
                 const isFirstSnapshot = !this.chatPushInitializedRooms.has(roomId);
+
+                if (!isRoomOpen && (isFirstSnapshot || prevId !== latestMsg.id)) {
+                    this.trackCloudEgressBytes("chat", this.estimateFirestoreDocBytes(`chat_rooms/${roomId}/messages/${doc.id}`, latestMsg));
+                }
                 this.chatPushInitializedRooms.add(roomId);
                 this.chatPushLatestIds[roomId] = latestMsg.id;
 
-                ChatService.mergeIncomingMessageLocal(roomId, latestMsg);
+                if (!isRoomOpen) {
+                    ChatService.mergeIncomingMessageLocal(roomId, latestMsg);
+                }
 
                 const isRecentOnOpen = isFirstSnapshot && (Date.now() - (Number(latestMsg.createdAt) || 0) < 120000);
                 if ((!isFirstSnapshot && prevId !== latestMsg.id) || isRecentOnOpen) {

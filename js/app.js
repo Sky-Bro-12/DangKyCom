@@ -3098,7 +3098,7 @@ handleBulkGenerateAccounts() {
     if (perm === "granted") {
         let bgMsg = "";
         if (typeof NotificationService.subscribeBackgroundPushAsync === "function" && NotificationService.isBackgroundPushConfigured()) {
-            const subRes = await NotificationService.subscribeBackgroundPushAsync();
+            const subRes = await NotificationService.subscribeBackgroundPushAsync(true);
             if (subRes && subRes.success) {
                 bgMsg = " Bạn sẽ nhận được tin nhắn ngay cả khi đóng hẳn trang web!";
             }
@@ -3163,9 +3163,11 @@ updateLiveCountdowns() {
         }
 
         const diffMs = deadlineDate - now;
+        let nextClassName = badge.className;
+        let nextText = badge.textContent;
         if (diffMs <= 0) {
-            badge.className = "badge bg-danger ms-1 meal-countdown";
-            badge.textContent = lockMode === "mealTime"
+            nextClassName = "badge bg-danger ms-1 meal-countdown";
+            nextText = lockMode === "mealTime"
                 ? `🔒 Đã quá giờ ăn (${lockTimeLabel})`
                 : `🔒 Đã khóa (${lockTimeLabel})`;
             needsLockRefresh = true;
@@ -3176,25 +3178,27 @@ updateLiveCountdowns() {
             const padSec = String(seconds).padStart(2, "0");
 
             if (minutes < 30) {
-                badge.className = "badge bg-danger text-white ms-1 meal-countdown";
-                badge.textContent = `⏳ Khóa ${lockTimeLabel} (còn ${minutes}:${padSec})`;
+                nextClassName = "badge bg-danger text-white ms-1 meal-countdown";
+                nextText = `⏳ Khóa ${lockTimeLabel} (còn ${minutes}:${padSec})`;
             } else if (minutes < 60) {
-                badge.className = "badge bg-warning text-dark ms-1 meal-countdown";
-                badge.textContent = `⏳ Khóa ${lockTimeLabel} (còn ${minutes} phút)`;
+                nextClassName = "badge bg-warning text-dark ms-1 meal-countdown";
+                nextText = `⏳ Khóa ${lockTimeLabel} (còn ${minutes} phút)`;
             } else {
                 const hours = Math.floor(minutes / 60);
                 const remMins = minutes % 60;
                 if (hours >= 24) {
                     const days = Math.floor(hours / 24);
                     const remHours = hours % 24;
-                    badge.className = "badge bg-info text-dark ms-1 meal-countdown";
-                    badge.textContent = `Khóa ${lockTimeLabel} (còn ${days} ngày ${remHours}h)`;
+                    nextClassName = "badge bg-info text-dark ms-1 meal-countdown";
+                    nextText = `Khóa ${lockTimeLabel} (còn ${days} ngày ${remHours}h)`;
                 } else {
-                    badge.className = "badge bg-info text-dark ms-1 meal-countdown";
-                    badge.textContent = `Khóa ${lockTimeLabel} (còn ${hours}h ${remMins}m)`;
+                    nextClassName = "badge bg-info text-dark ms-1 meal-countdown";
+                    nextText = `Khóa ${lockTimeLabel} (còn ${hours}h ${remMins}m)`;
                 }
             }
         }
+        if (badge.className !== nextClassName) badge.className = nextClassName;
+        if (badge.textContent !== nextText) badge.textContent = nextText;
     });
 
     document.querySelectorAll("[data-after-meal-wait]").forEach(el => {
@@ -3209,13 +3213,20 @@ updateLiveCountdowns() {
         this.renderMealRegister(this.activeMealDate);
     }
 
+    const nowMs = now instanceof Date ? now.getTime() : Date.now();
     if (this.currentView === "admin-meals" || this.currentView === "admin-history") {
-        this.updateCloudMeasureButtonsState();
+        if (!this._lastCloudMeasureBtnTickAt || (nowMs - this._lastCloudMeasureBtnTickAt) >= 30000) {
+            this._lastCloudMeasureBtnTickAt = nowMs;
+            this.updateCloudMeasureButtonsState();
+        }
     }
 
-    // 2. Kiểm tra nhắc nhở trình duyệt nếu là Member
+    // 2. Kiểm tra nhắc nhở trình duyệt mỗi 15 giây (hoặc khi vừa khóa bữa ăn) để giảm tải CPU/pin
     if (AuthService.isMember()) {
-        this.checkAndTriggerBrowserReminders(now);
+        if (needsLockRefresh || !this._lastBrowserReminderCheckAt || (nowMs - this._lastBrowserReminderCheckAt) >= 15000) {
+            this._lastBrowserReminderCheckAt = nowMs;
+            this.checkAndTriggerBrowserReminders(now);
+        }
     }
 },
 
@@ -4105,7 +4116,7 @@ renderChatMessages(scrollToBottom = true) {
 
         const hasValidImage = Boolean(m.imageData && ChatService.validateImageDataUrl(m.imageData));
         const imageHtml = hasValidImage
-            ? `<img src="${m.imageData}" class="chat-msg-image img-fluid ${m.text ? "mb-2" : ""}" alt="Hình ảnh đính kèm" onclick="App.showChatImagePreviewModal(this.src)">`
+            ? `<img src="${m.imageData}" loading="lazy" decoding="async" class="chat-msg-image img-fluid ${m.text ? "mb-2" : ""}" alt="Hình ảnh đính kèm" onclick="App.showChatImagePreviewModal(this.src)">`
             : "";
         const textHtml = m.text ? `<div>${this.escapeHtml(m.text)}</div>` : "";
 

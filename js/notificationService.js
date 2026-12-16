@@ -289,7 +289,10 @@ const NotificationService = {
         }
     },
 
-    async subscribeBackgroundPushAsync() {
+    PUSH_SYNC_META_KEY: "meal_app_push_sub_synced",
+    PUSH_SYNC_TTL_MS: 12 * 60 * 60 * 1000,
+
+    async subscribeBackgroundPushAsync(force = false) {
         if (!this.isBackgroundPushConfigured()) {
             return { success: false, reason: "not_configured", message: "Chưa cấu hình link Cloudflare Push Worker." };
         }
@@ -321,14 +324,36 @@ const NotificationService = {
             });
         }
 
-        const res = await fetch(`${this.getPushWorkerUrl()}/subscribe`, {
+        const workerUrl = this.getPushWorkerUrl();
+        const subJson = sub.toJSON ? sub.toJSON() : sub;
+        const currentUser = (typeof AuthService !== "undefined" && typeof AuthService.getCurrentUser === "function")
+            ? AuthService.getCurrentUser()
+            : null;
+        const userSig = currentUser ? `${currentUser.role || ""}:${currentUser.memberId || 0}:${currentUser.userName || ""}` : "";
+        const endpoint = subJson && subJson.endpoint ? String(subJson.endpoint) : "";
+
+        if (!force && endpoint) {
+            try {
+                const rawMeta = localStorage.getItem(this.PUSH_SYNC_META_KEY);
+                const meta = rawMeta ? JSON.parse(rawMeta) : null;
+                if (meta &&
+                    meta.workerUrl === workerUrl &&
+                    meta.endpoint === endpoint &&
+                    meta.userSig === userSig &&
+                    (Date.now() - Number(meta.syncedAt || 0)) < this.PUSH_SYNC_TTL_MS) {
+                    return { success: true, cached: true };
+                }
+            } catch (e) {}
+        }
+
+        const res = await fetch(`${workerUrl}/subscribe`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${idToken}`
             },
             body: JSON.stringify({
-                subscription: sub.toJSON ? sub.toJSON() : sub,
+                subscription: subJson,
                 deviceId: this.getOrCreateDeviceId()
             })
         });
@@ -337,10 +362,23 @@ const NotificationService = {
         if (!res.ok || !data.ok) {
             return { success: false, reason: "worker_error", message: data.error || "Không thể đăng ký nhận Push trên Worker." };
         }
+
+        try {
+            localStorage.setItem(this.PUSH_SYNC_META_KEY, JSON.stringify({
+                workerUrl,
+                endpoint,
+                userSig,
+                syncedAt: Date.now()
+            }));
+        } catch (e) {}
+
         return { success: true };
     },
 
     async unsubscribeBackgroundPushAsync() {
+        try {
+            localStorage.removeItem(this.PUSH_SYNC_META_KEY);
+        } catch (e) {}
         if (!this.isBackgroundPushConfigured()) return { success: true };
         const idToken = (typeof DB !== "undefined" && typeof DB.getFirebaseIdToken === "function")
             ? await DB.getFirebaseIdToken()

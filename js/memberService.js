@@ -70,10 +70,17 @@ const MemberService = {
             members = sorted;
         }
 
-        // Gắn kèm thông tin vai trò và tài khoản (username, password)
+        // Gắn kèm thông tin vai trò và tài khoản (dùng Map O(1) thay vì find lặp lại)
+        const usersByMemberId = new Map();
+        users.forEach(u => {
+            if (u && u.memberId != null && !usersByMemberId.has(Number(u.memberId))) {
+                usersByMemberId.set(Number(u.memberId), u);
+            }
+        });
+
         return members.map(m => {
             const normalizedRole = normalizeMemberRole(m.role);
-            const user = users.find(u => u.memberId === m.id);
+            const user = usersByMemberId.get(Number(m.id)) || null;
             return {
                 ...m,
                 role: normalizedRole,
