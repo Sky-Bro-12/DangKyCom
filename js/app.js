@@ -4478,13 +4478,21 @@ buildSkipReportInlineControl(memberId, dateStr, mealType, statusId, isSkippedMea
 
 renderAdminMealsSkipAlert() {
     const alertBox = document.getElementById("adminMealsSkipAlert");
-    if (!alertBox) return;
+    const btnBadge = document.getElementById("adminMealsSkipBtnBadge");
     if (!AuthService.isAdmin() || typeof AdminService.getPendingSkipReports !== "function") {
-        if (alertBox.classList) alertBox.classList.add("d-none");
-        alertBox.innerHTML = "";
+        if (btnBadge && btnBadge.classList) btnBadge.classList.add("d-none");
+        if (alertBox) {
+            if (alertBox.classList) alertBox.classList.add("d-none");
+            alertBox.innerHTML = "";
+        }
         return;
     }
     const pendingList = AdminService.getPendingSkipReports();
+    if (btnBadge) {
+        btnBadge.textContent = String(pendingList.length);
+        if (btnBadge.classList) btnBadge.classList.toggle("d-none", pendingList.length === 0);
+    }
+    if (!alertBox) return;
     if (pendingList.length === 0) {
         if (alertBox.classList) alertBox.classList.add("d-none");
         alertBox.innerHTML = "";
