@@ -231,12 +231,12 @@ nav.navbar.sticky-top {
 @media (min-width: 992px) {
     #navbarMain .navbar-nav {
         flex-wrap: wrap;
-        gap: 2px;
+        gap: 4px;
     }
 
     #navbarMain .nav-link {
-        padding: 5px 9px !important;
-        font-size: 0.86rem;
+        padding: 8px 14px !important;
+        font-size: 1rem;
         white-space: nowrap;
     }
 }

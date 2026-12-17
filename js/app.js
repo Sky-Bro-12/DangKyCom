@@ -480,13 +480,23 @@ const App = {
         } else if (AuthService.isAdmin()) {
             navLinksHtml = `
                 <li class="nav-item">
-                    <a class="nav-link ${["admin-meals", "admin-override", "admin-history"].includes(this.currentView) ? "active" : ""}" href="#admin-meals">
+                    <a class="nav-link ${this.currentView === "admin-meals" ? "active" : ""}" href="#admin-meals">
                         📋 Danh sách cơm
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "admin-reminders" ? "active" : ""}" href="#admin-reminders">
                         🔔 Nhắc nhở
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link ${this.currentView === "admin-override" ? "active" : ""}" href="#admin-override">
+                        ✏️ Đăng ký thay
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link ${this.currentView === "admin-history" ? "active" : ""}" href="#admin-history">
+                        🕒 Lịch sử thay đổi
                     </a>
                 </li>
                 <li class="nav-item">
