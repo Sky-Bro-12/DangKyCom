@@ -64,6 +64,8 @@ const App = {
         this.activeAdminReminderDate = TimeSimulator.getTodayString();
         this.activeMemberStatsDate = TimeSimulator.getTodayString();
         this.activePublicStatsDate = TimeSimulator.getTodayString();
+        this.activeSkipReportDate = TimeSimulator.getTodayString();
+        this.pendingSkipReportTarget = null;
 
         // Đăng ký sự kiện
         this.bindEvents();
@@ -81,8 +83,9 @@ const App = {
         this.renderEarlyMealPushNotifications();
 
         // Bật lắng nghe tin nhắn mới realtime cho thông báo đẩy bên ngoài màn hình
-        if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.getCurrentUser() && typeof DB.ensureChatPushSyncStarted === "function") {
-            DB.ensureChatPushSyncStarted();
+        if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.getCurrentUser()) {
+            if (typeof DB.ensureChatPushSyncStarted === "function") DB.ensureChatPushSyncStarted();
+            if (typeof DB.ensureSkipReportsSyncStarted === "function") DB.ensureSkipReportsSyncStarted();
         }
         if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.isAdmin() && typeof DB.syncCloudMeasureLockFromCloud === "function") {
             DB.syncCloudMeasureLockFromCloud().then(() => this.updateCloudMeasureButtonsState());
@@ -100,8 +103,9 @@ const App = {
                 this.isChatPushMinimized = false;
                 if (typeof DB !== "undefined") DB._cloudMeasureLockSynced = false;
             } else {
-                if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureChatPushSyncStarted === "function") {
-                    DB.ensureChatPushSyncStarted();
+                if (typeof DB !== "undefined" && DB.isCloudReady) {
+                    if (typeof DB.ensureChatPushSyncStarted === "function") DB.ensureChatPushSyncStarted();
+                    if (typeof DB.ensureSkipReportsSyncStarted === "function") DB.ensureSkipReportsSyncStarted();
                 }
                 if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.isAdmin() && typeof DB.syncCloudMeasureLockFromCloud === "function") {
                     DB.syncCloudMeasureLockFromCloud().then(() => this.updateCloudMeasureButtonsState());
@@ -133,6 +137,25 @@ const App = {
             const col = e && e.detail ? e.detail.collection : null;
             if (col === "cloud_measure_meta") {
                 this.updateCloudMeasureButtonsState();
+                return;
+            }
+            if (col === "skip_reports") {
+                const newPending = e && e.detail && Array.isArray(e.detail.newPendingReports) ? e.detail.newPendingReports : [];
+                if (AuthService.isAdmin() && newPending.length > 0) {
+                    const latest = newPending[0];
+                    const mealName = getMealTypeInfo(latest.mealType).name;
+                    this.showToast(
+                        `🚩 <strong>${this.escapeHtml(latest.reporterName)}</strong> vừa báo <strong>${this.escapeHtml(latest.memberName)}</strong> bỏ cơm (${mealName} ngày ${this.formatViDateDisplay(latest.mealDate)}) — chờ Admin duyệt!`,
+                        "warning"
+                    );
+                }
+                this.renderNavbar();
+                if (this.currentView === "admin-meals") {
+                    this.renderAdminMealsSkipAlert();
+                }
+                if (this.currentView === "skip-reports" || this.currentView === "admin-stats" || this.currentView === "member-stats") {
+                    this.refreshCurrentView();
+                }
                 return;
             }
             if (col === "meal_deadlines" && typeof NotificationService !== "undefined" && NotificationService.getPermission() === "granted" && AuthService.getCurrentUser()) {
@@ -358,6 +381,9 @@ const App = {
             case "chat":
                 this.renderChatView();
                 break;
+            case "skip-reports":
+                this.renderSkipReportsView(this.activeSkipReportDate);
+                break;
         }
     },
 
@@ -404,6 +430,13 @@ const App = {
             ? `<span class="badge bg-danger ms-1">${this.chatPushAlerts.length}</span>`
             : "";
 
+        const pendingSkipCount = (typeof AdminService !== "undefined" && typeof AdminService.getPendingSkipReports === "function")
+            ? AdminService.getPendingSkipReports().length
+            : 0;
+        const skipPendingBadge = pendingSkipCount > 0
+            ? `<span class="badge bg-danger ms-1">${pendingSkipCount}</span>`
+            : "";
+
         if (AuthService.isMember()) {
             const memberStatsNav = AuthService.isDuTuMember()
                 ? `<li class="nav-item">
@@ -424,6 +457,11 @@ const App = {
                     </a>
                 </li>
                 ${memberStatsNav}
+                <li class="nav-item">
+                    <a class="nav-link ${this.currentView === "skip-reports" ? "active" : ""}" href="#skip-reports">
+                        🚩 Báo bỏ cơm
+                    </a>
+                </li>
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "public-stats" ? "active" : ""}" href="#public-stats">
                         📊 Thống kê chung
@@ -460,6 +498,11 @@ const App = {
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "admin-stats" ? "active" : ""}" href="#admin-stats">
                         📊 Thống kê
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link ${this.currentView === "skip-reports" ? "active" : ""}" href="#skip-reports">
+                        🚩 Duyệt bỏ cơm${skipPendingBadge}
                     </a>
                 </li>
                 <li class="nav-item">
@@ -1424,6 +1467,7 @@ renderMealHistory() {
 // ==========================================
 renderAdminMeals(dateStr) {
     this.updateCloudMeasureButtonsState();
+    this.renderAdminMealsSkipAlert();
     if (typeof DB !== "undefined" && DB.isCloudReady && !DB._cloudMeasureLockSynced && typeof DB.syncCloudMeasureLockFromCloud === "function") {
         DB.syncCloudMeasureLockFromCloud().then(() => this.updateCloudMeasureButtonsState());
     }
@@ -1463,6 +1507,7 @@ renderAdminMeals(dateStr) {
                                 </div>
                            ` : ""}`
                         : ""}
+                    ${this.buildSkipReportInlineControl(r.memberId, r.mealDate, r.mealType, r.status)}
                 </td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || `Mặc định (${getDefaultMealStatus(r.mealDate, r.mealType, r.memberRole).name})`}</td>
                 <td class="small text-start">${r.lateReason ? this.escapeHtml(r.lateReason) : "-"}</td>
@@ -2391,7 +2436,7 @@ renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, stat
                 ? '<span class="badge bg-success ms-1">✅ Đã ăn</span>'
                 : '<span class="badge bg-danger ms-1">⏳ Chưa ăn</span>';
             const adminBtn = (allowAdminAfterMealAction && AuthService.isAdmin() && item.mealDate)
-                ? `<div class="mt-1">
+                ? `<div class="mt-1 d-print-none">
                         <button type="button"
                             class="btn btn-sm ${item.afterMealConfirmed ? "btn-outline-secondary" : "btn-outline-success"} py-0 px-2"
                             style="font-size: 0.75rem;"
@@ -2400,13 +2445,22 @@ renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, stat
                         </button>
                    </div>`
                 : "";
-            statusBadge = `<span class="badge bg-warning text-dark">⏳ Ăn sau</span>${eatenBadge}${adminBtn}`;
+            const skipBtn = AuthService.getCurrentUser() && item.mealDate
+                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status)
+                : "";
+            statusBadge = `<span class="badge bg-warning text-dark">⏳ Ăn sau</span>${eatenBadge}${adminBtn}${skipBtn}`;
         } else if (item.status === CONFIG.MEAL_STATUS.EARLY_MEAL.id) {
             statusBadge = '<span class="badge bg-info text-dark">⚡ Ăn sớm</span>';
         } else if (item.status === CONFIG.MEAL_STATUS.NO_MEAL.id) {
-            statusBadge = '<span class="badge bg-secondary">❌ Không ăn</span>';
+            const skipTag = AuthService.getCurrentUser() && item.mealDate
+                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status)
+                : "";
+            statusBadge = `<span class="badge bg-secondary">❌ Không ăn</span>${skipTag}`;
         } else {
-            statusBadge = '<span class="badge bg-success">✅ Ăn đúng giờ</span>';
+            const skipBtn = AuthService.getCurrentUser() && item.mealDate
+                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status)
+                : "";
+            statusBadge = `<span class="badge bg-success">✅ Ăn đúng giờ</span>${skipBtn}`;
         }
 
         const mealIcon = item.mealType === 0 ? "🌅" : (item.mealType === 1 ? "☀️" : "🌇");
@@ -4418,6 +4472,476 @@ async handleDeleteChatMessage(messageId) {
         this.showToast(res.message, "success");
     } else {
         this.showToast(res.message || "Không thể xóa tin nhắn!", "danger");
+    }
+},
+
+// ==========================================
+// 11. BÁO CÁO NGƯỜI BỎ CƠM & ADMIN DUYỆT
+// ==========================================
+formatViDateDisplay(dateStr) {
+    if (!dateStr) return "";
+    const parts = String(dateStr).split("-");
+    return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : dateStr;
+},
+
+buildSkipReportStatusBadge(report) {
+    if (!report) return '<span class="badge bg-light text-muted border">Chưa báo cáo</span>';
+    if (report.status === "pending") {
+        return '<span class="badge bg-warning text-dark">⏳ Chờ Admin duyệt bỏ cơm</span>';
+    }
+    if (report.status === "approved") {
+        return '<span class="badge bg-danger">✅ Admin đã duyệt bỏ cơm</span>';
+    }
+    return '<span class="badge bg-secondary">❌ Admin đã từ chối</span>';
+},
+
+buildSkipReportInlineControl(memberId, dateStr, mealType, statusId) {
+    if (!AuthService.getCurrentUser() || !dateStr) return "";
+    const todayStr = TimeSimulator.getTodayString();
+    const existing = (typeof MealService !== "undefined" && typeof MealService.getSkipReportForMeal === "function")
+        ? MealService.getSkipReportForMeal(memberId, dateStr, mealType)
+        : null;
+
+    if (existing) {
+        if (existing.status === "pending") {
+            return `<div class="mt-1 d-print-none"><span class="badge bg-warning text-dark">⏳ Chờ duyệt bỏ cơm</span></div>`;
+        }
+        if (existing.status === "approved") {
+            return `<div class="mt-1 d-print-none"><span class="badge bg-danger">🚫 Đã duyệt bỏ cơm</span></div>`;
+        }
+    }
+
+    const numStatus = Number(statusId);
+    const eligibleStatus = numStatus === CONFIG.MEAL_STATUS.ON_TIME.id || numStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+    if (!eligibleStatus || dateStr > todayStr) return "";
+
+    return `
+        <div class="mt-1 d-print-none">
+            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2"
+                style="font-size: 0.75rem;"
+                onclick="App.showSkipMealReportModal(${Number(memberId)}, '${dateStr}', ${Number(mealType)})">
+                🚩 Báo bỏ cơm
+            </button>
+        </div>
+    `;
+},
+
+renderAdminMealsSkipAlert() {
+    const alertBox = document.getElementById("adminMealsSkipAlert");
+    if (!alertBox) return;
+    if (!AuthService.isAdmin() || typeof AdminService.getPendingSkipReports !== "function") {
+        if (alertBox.classList) alertBox.classList.add("d-none");
+        alertBox.innerHTML = "";
+        return;
+    }
+    const pendingList = AdminService.getPendingSkipReports();
+    if (pendingList.length === 0) {
+        if (alertBox.classList) alertBox.classList.add("d-none");
+        alertBox.innerHTML = "";
+        return;
+    }
+    if (alertBox.classList) alertBox.classList.remove("d-none");
+    alertBox.innerHTML = `
+        <div class="alert alert-warning border-warning shadow-sm mb-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <strong>🚩 Có ${pendingList.length} báo cáo bỏ cơm (không ăn) đang chờ Admin duyệt!</strong>
+                <div class="small text-dark">Hãy kiểm tra và bấm Duyệt để cập nhật trạng thái bữa ăn sang "Không ăn".</div>
+            </div>
+            <a href="#skip-reports" class="btn btn-danger btn-sm fw-bold">
+                👁️ Xem &amp; Duyệt ngay (${pendingList.length})
+            </a>
+        </div>
+    `;
+},
+
+renderSkipReportsView(dateStr) {
+    const currentUser = AuthService.getCurrentUser();
+    if (!currentUser) {
+        this.showView("login");
+        return;
+    }
+
+    const todayStr = TimeSimulator.getTodayString();
+    let targetDate = dateStr || this.activeSkipReportDate || todayStr;
+    if (targetDate > todayStr) targetDate = todayStr;
+    this.activeSkipReportDate = targetDate;
+
+    const dateInput = document.getElementById("skipReportDate");
+    if (dateInput) {
+        dateInput.max = todayStr;
+        dateInput.value = targetDate;
+    }
+
+    if (typeof DB !== "undefined" && DB.isCloudReady) {
+        DB.ensureDateRegistrationsLoaded(targetDate);
+    }
+
+    const isAdmin = AuthService.isAdmin();
+    const titleEl = document.getElementById("skipReportsViewTitle");
+    const subEl = document.getElementById("skipReportsViewSubtitle");
+    const backBtn = document.getElementById("skipReportsBackBtn");
+    const adminQueueCard = document.getElementById("skipReportsAdminQueueCard");
+    const historyTitleEl = document.getElementById("skipReportsHistoryTitle");
+
+    if (titleEl) {
+        titleEl.textContent = isAdmin
+            ? "🚩 DUYỆT BÁO BỎ CƠM & ĐÁNH DẤU NGƯỜI BỎ CƠM"
+            : "🚩 BÁO NGƯỜI BỎ CƠM (KHÔNG ĂN)";
+    }
+    if (subEl) {
+        subEl.innerHTML = isAdmin
+            ? "Xem xét và duyệt các trường hợp bỏ cơm do các tài khoản gửi về, hoặc đánh dấu trực tiếp."
+            : "Đánh dấu thành viên đã đăng ký <strong>Ăn đúng giờ</strong> hoặc <strong>Ăn sau</strong> nhưng thực tế bỏ cơm. Báo cáo sẽ được gửi về cho tài khoản <strong>Admin duyệt</strong>.";
+    }
+    if (backBtn) {
+        backBtn.href = isAdmin ? "#admin-meals" : "#meal-register";
+    }
+    if (adminQueueCard && adminQueueCard.classList) {
+        adminQueueCard.classList.toggle("d-none", !isAdmin);
+    }
+    if (historyTitleEl) {
+        historyTitleEl.textContent = isAdmin
+            ? "📜 LỊCH SỬ BÁO BỎ CƠM TOÀN CỘNG ĐOÀN"
+            : "📜 BÁO CÁO BỎ CƠM BẠN ĐÃ GỬI";
+    }
+
+    if (isAdmin) {
+        this.renderSkipPendingAdminTable();
+    }
+    this.renderSkipCandidatesTable();
+    this.renderSkipReportsHistoryTable();
+},
+
+handleSkipReportDateChange(newDate) {
+    const todayStr = TimeSimulator.getTodayString();
+    const cleanDate = (!newDate || newDate > todayStr) ? todayStr : newDate;
+    this.activeSkipReportDate = cleanDate;
+    this.renderSkipReportsView(cleanDate);
+},
+
+renderSkipPendingAdminTable() {
+    const tbody = document.getElementById("skipReportsPendingTableBody");
+    const badge = document.getElementById("skipReportsPendingBadge");
+    if (!tbody) return;
+
+    const pending = AdminService.getPendingSkipReports();
+    if (badge) badge.textContent = `${pending.length} chờ duyệt`;
+
+    if (pending.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="7" class="text-center text-muted py-4">
+                    ✅ Hiện không có báo cáo bỏ cơm nào đang chờ Admin duyệt.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = pending.map((r, idx) => {
+        const mealInfo = getMealTypeInfo(r.mealType);
+        const statusInfo = getMealStatusInfo(r.reportedStatus);
+        const memberRoleInfo = getRoleInfo(r.memberRole);
+        const reporterRoleInfo = getRoleInfo(r.reporterRole);
+        const timeText = this.formatChatTimestamp(r.createdAt);
+        return `
+            <tr>
+                <td>${idx + 1}</td>
+                <td>
+                    <div class="fw-bold">${this.formatViDateDisplay(r.mealDate)}</div>
+                    <span class="badge ${mealInfo.badgeClass}">${mealInfo.name}</span>
+                </td>
+                <td class="text-start">
+                    <div class="fw-bold text-dark">${this.escapeHtml(r.memberName)}</div>
+                    <span class="badge ${memberRoleInfo.badgeClass}" style="font-size: 0.7rem;">${memberRoleInfo.icon} ${this.escapeHtml(memberRoleInfo.label)}</span>
+                </td>
+                <td><span class="badge ${statusInfo.badgeClass}">${statusInfo.name}</span></td>
+                <td class="text-start">
+                    <div class="fw-semibold">${this.escapeHtml(r.reporterName)}</div>
+                    <div class="small text-muted">${reporterRoleInfo.icon} ${this.escapeHtml(reporterRoleInfo.label)} • ${timeText}</div>
+                </td>
+                <td class="text-start small">${r.note ? this.escapeHtml(r.note) : '<span class="text-muted">-</span>'}</td>
+                <td>
+                    <div class="d-flex flex-wrap justify-content-center gap-1">
+                        <button type="button" class="btn btn-success btn-sm fw-bold"
+                            onclick="App.handleAdminReviewSkipReport('${this.escapeHtml(r.id)}', true)">
+                            ✅ Duyệt
+                        </button>
+                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold"
+                            onclick="App.handleAdminReviewSkipReport('${this.escapeHtml(r.id)}', false)">
+                            ❌ Từ chối
+                        </button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }).join("");
+},
+
+renderSkipCandidatesTable() {
+    const tbody = document.getElementById("skipCandidatesTableBody");
+    const countBadge = document.getElementById("skipCandidatesCountBadge");
+    if (!tbody) return;
+
+    const targetDate = this.activeSkipReportDate || TimeSimulator.getTodayString();
+    const mealFilter = document.getElementById("skipReportMealFilter")?.value || "all";
+    const roleFilter = document.getElementById("skipReportRoleFilter")?.value || "all";
+    const statusFilter = document.getElementById("skipReportStatusFilter")?.value || "all";
+    const searchQuery = (document.getElementById("skipReportSearchInput")?.value || "").trim().toLowerCase();
+
+    let list = MealService.getEligibleSkipCandidates(targetDate, mealFilter);
+    if (roleFilter !== "all") {
+        list = list.filter(item => item.memberRole === roleFilter);
+    }
+    if (statusFilter !== "all") {
+        list = list.filter(item => Number(item.status) === Number(statusFilter));
+    }
+    if (searchQuery) {
+        list = list.filter(item => item.memberName.toLowerCase().includes(searchQuery));
+    }
+
+    if (countBadge) countBadge.textContent = `${list.length} lượt đủ điều kiện`;
+
+    if (list.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="7" class="text-center text-muted py-4">
+                    Không có thành viên nào đang ở trạng thái Ăn đúng giờ hoặc Ăn sau phù hợp với bộ lọc.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    const isAdmin = AuthService.isAdmin();
+    tbody.innerHTML = list.map((item, idx) => {
+        const mealIcon = item.mealType === 0 ? "🌅" : (item.mealType === 1 ? "☀️" : "🌇");
+        const rep = item.skipReport;
+        let statusHtml = `<span class="badge ${item.statusInfo.badgeClass}">${item.statusInfo.name}</span>`;
+        if (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
+            statusHtml += item.afterMealConfirmed
+                ? ' <span class="badge bg-success">✅ Đã ăn</span>'
+                : ' <span class="badge bg-danger">⏳ Chưa ăn</span>';
+        }
+
+        const reportStateHtml = rep
+            ? `<div>${this.buildSkipReportStatusBadge(rep)}</div>
+               <div class="small text-muted mt-1">Báo bởi: ${this.escapeHtml(rep.reporterName)}${rep.note ? ` (${this.escapeHtml(rep.note)})` : ""}</div>`
+            : '<span class="text-muted small">Chưa có báo cáo</span>';
+
+        let actionHtml = "";
+        if (rep && rep.status === "pending") {
+            actionHtml = isAdmin
+                ? `<div class="d-flex justify-content-center gap-1">
+                        <button type="button" class="btn btn-success btn-sm" onclick="App.handleAdminReviewSkipReport('${this.escapeHtml(rep.id)}', true)">✅ Duyệt</button>
+                        <button type="button" class="btn btn-outline-danger btn-sm" onclick="App.handleAdminReviewSkipReport('${this.escapeHtml(rep.id)}', false)">❌ Từ chối</button>
+                   </div>`
+                : '<span class="badge bg-warning text-dark">⏳ Đã gửi Admin</span>';
+        } else if (rep && rep.status === "approved") {
+            actionHtml = '<span class="badge bg-danger">🚫 Đã chuyển Không ăn</span>';
+        } else if (rep && rep.status === "rejected" && !isAdmin) {
+            actionHtml = '<span class="badge bg-secondary">Admin đã từ chối</span>';
+        } else {
+            actionHtml = `
+                <button type="button" class="btn btn-outline-danger btn-sm fw-bold"
+                    onclick="App.showSkipMealReportModal(${item.memberId}, '${item.mealDate}', ${item.mealType})">
+                    🚩 Đánh dấu bỏ cơm
+                </button>
+            `;
+        }
+
+        return `
+            <tr>
+                <td>${idx + 1}</td>
+                <td class="text-start fw-bold text-dark">${this.escapeHtml(item.memberName)}</td>
+                <td><span class="badge ${item.roleInfo.badgeClass}">${item.roleInfo.icon} ${this.escapeHtml(item.roleInfo.label)}</span></td>
+                <td><span class="badge bg-light text-dark border">${mealIcon} ${item.mealInfo.name}</span></td>
+                <td>${statusHtml}</td>
+                <td>${reportStateHtml}</td>
+                <td>${actionHtml}</td>
+            </tr>
+        `;
+    }).join("");
+},
+
+renderSkipReportsHistoryTable() {
+    const tbody = document.getElementById("skipReportsHistoryTableBody");
+    const countBadge = document.getElementById("skipReportsHistoryCountBadge");
+    if (!tbody) return;
+
+    const currentUser = AuthService.getCurrentUser();
+    const isAdmin = AuthService.isAdmin();
+    const myMember = (!isAdmin && typeof AuthService.getCurrentMember === "function") ? AuthService.getCurrentMember() : null;
+    const myKey = isAdmin ? "admin" : (myMember ? `member_${Number(myMember.id)}` : "");
+
+    let reports = MealService.getSkipReports();
+    if (!isAdmin && myKey) {
+        reports = reports.filter(r => r && r.reporterKey === myKey);
+    }
+
+    if (countBadge) countBadge.textContent = `${reports.length} báo cáo`;
+
+    if (reports.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="7" class="text-center text-muted py-4">
+                    Chưa có báo cáo bỏ cơm nào.
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = reports.map((r, idx) => {
+        const mealInfo = getMealTypeInfo(r.mealType);
+        const origStatusInfo = getMealStatusInfo(r.reportedStatus);
+        const reviewMeta = r.reviewedAt
+            ? `<div class="small text-muted mt-1">${this.escapeHtml(r.reviewedBy || "Admin")} • ${this.formatChatTimestamp(r.reviewedAt)}</div>`
+            : "";
+        const deleteAction = isAdmin
+            ? `<button type="button" class="btn btn-link btn-sm text-danger p-0 mt-1" onclick="App.handleAdminDeleteSkipReport('${this.escapeHtml(r.id)}')">🗑️ Xóa</button>`
+            : "";
+
+        return `
+            <tr>
+                <td>${idx + 1}</td>
+                <td>
+                    <div class="fw-bold">${this.formatViDateDisplay(r.mealDate)}</div>
+                    <span class="badge ${mealInfo.badgeClass}">${mealInfo.name}</span>
+                </td>
+                <td class="text-start fw-bold text-dark">${this.escapeHtml(r.memberName)}</td>
+                <td><span class="badge ${origStatusInfo.badgeClass}">${origStatusInfo.name}</span></td>
+                <td class="text-start small">
+                    <div class="fw-semibold">${this.escapeHtml(r.reporterName)}</div>
+                    <div class="text-muted">${this.formatChatTimestamp(r.createdAt)}</div>
+                </td>
+                <td class="text-start small">${r.note ? this.escapeHtml(r.note) : '<span class="text-muted">-</span>'}</td>
+                <td>
+                    ${this.buildSkipReportStatusBadge(r)}
+                    ${reviewMeta}
+                    ${deleteAction}
+                </td>
+            </tr>
+        `;
+    }).join("");
+},
+
+showSkipMealReportModal(memberId, dateStr, mealType) {
+    if (!AuthService.getCurrentUser()) {
+        this.showToast("Vui lòng đăng nhập để sử dụng chức năng này!", "warning");
+        return;
+    }
+
+    const member = DB.getMembers().find(m => Number(m.id) === Number(memberId) && m.isActive);
+    if (!member) {
+        this.showToast("Không tìm thấy thành viên hợp lệ!", "danger");
+        return;
+    }
+
+    const regs = DB.getRegistrations().filter(r =>
+        r.mealDate === dateStr &&
+        Number(r.mealType) === Number(mealType) &&
+        Number(r.memberId) === Number(memberId)
+    );
+    const reg = regs[0] || null;
+    const defaultStatusId = getDefaultMealStatusId(dateStr, Number(mealType), member);
+    const effectiveStatus = (reg && reg.status !== null && reg.status !== undefined && Number(reg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+        ? Number(reg.status)
+        : defaultStatusId;
+
+    if (effectiveStatus !== CONFIG.MEAL_STATUS.ON_TIME.id && effectiveStatus !== CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
+        this.showToast("Chỉ đánh dấu bỏ cơm được khi thành viên đang ở trạng thái Ăn đúng giờ hoặc Ăn sau!", "warning");
+        return;
+    }
+
+    this.pendingSkipReportTarget = { memberId: Number(memberId), dateStr, mealType: Number(mealType) };
+
+    const mealInfo = getMealTypeInfo(Number(mealType));
+    const statusInfo = getMealStatusInfo(effectiveStatus);
+    const memberEl = document.getElementById("skipModalMemberName");
+    const mealEl = document.getElementById("skipModalMealInfo");
+    const statusEl = document.getElementById("skipModalCurrentStatus");
+    const noteEl = document.getElementById("skipModalNoteInput");
+
+    if (memberEl) memberEl.textContent = member.fullName;
+    if (mealEl) mealEl.textContent = `${mealInfo.name} — Ngày ${this.formatViDateDisplay(dateStr)}`;
+    if (statusEl) statusEl.innerHTML = `<span class="badge ${statusInfo.badgeClass}">${statusInfo.name}</span>`;
+    if (noteEl) noteEl.value = "";
+
+    const modalEl = document.getElementById("skipMealReportModal");
+    if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+},
+
+async submitSkipMealReportModal() {
+    const target = this.pendingSkipReportTarget;
+    if (!target) return;
+
+    const note = document.getElementById("skipModalNoteInput")?.value || "";
+    const submitBtn = document.getElementById("skipModalSubmitBtn");
+    const origHtml = submitBtn ? submitBtn.innerHTML : "";
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = "⏳ Đang gửi...";
+    }
+
+    try {
+        const res = await MealService.submitSkipReport({
+            memberId: target.memberId,
+            dateStr: target.dateStr,
+            mealType: target.mealType,
+            note
+        });
+
+        if (!res.success) {
+            this.showToast(res.message || "Không thể gửi báo cáo bỏ cơm!", "warning");
+            return;
+        }
+
+        const modalEl = document.getElementById("skipMealReportModal");
+        if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+            const modalInstance = bootstrap.Modal.getInstance(modalEl);
+            if (modalInstance) modalInstance.hide();
+        }
+        this.pendingSkipReportTarget = null;
+        this.showToast(res.message, "success");
+        this.renderNavbar();
+        this.refreshCurrentView();
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = origHtml || "📤 Gửi Admin duyệt";
+        }
+    }
+},
+
+async handleAdminReviewSkipReport(reportId, approve) {
+    if (!AuthService.isAdmin()) {
+        this.showToast("Chỉ tài khoản Admin mới có quyền duyệt báo cáo!", "danger");
+        return;
+    }
+
+    const res = await AdminService.reviewSkipReport(reportId, Boolean(approve));
+    if (!res.success) {
+        this.showToast(res.message || "Không thể xử lý báo cáo lúc này!", "danger");
+        return;
+    }
+
+    this.showToast(res.message, approve ? "success" : "info");
+    this.renderNavbar();
+    this.renderAdminMealsSkipAlert();
+    this.refreshCurrentView();
+},
+
+async handleAdminDeleteSkipReport(reportId) {
+    if (!AuthService.isAdmin()) return;
+    if (!confirm("Xóa bản ghi báo cáo bỏ cơm này khỏi danh sách?")) return;
+    const res = await AdminService.deleteSkipReport(reportId);
+    if (res.success) {
+        this.showToast(res.message, "info");
+        this.renderNavbar();
+        this.refreshCurrentView();
     }
 }
 };

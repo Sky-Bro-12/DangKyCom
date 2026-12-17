@@ -20,6 +20,9 @@ const DB = {
     chatPushLatestIds: {},
     chatPushInitializedRooms: new Set(),
     chatPushRoomSignature: "",
+    skipReportsUnsub: null,
+    skipReportsKnownPendingIds: new Set(),
+    skipReportsSyncInitialized: false,
     isCloudReady: false,
     unsubscribers: [],
     syncedCollections: new Set(),
@@ -118,6 +121,14 @@ const DB = {
         return this.get(CONFIG.STORAGE_KEYS.HISTORIES, []);
     },
 
+    getSkipReports() {
+        return this.get(CONFIG.STORAGE_KEYS.SKIP_REPORTS, []);
+    },
+
+    saveSkipReportsLocal(reports) {
+        return this.set(CONFIG.STORAGE_KEYS.SKIP_REPORTS, Array.isArray(reports) ? reports : []);
+    },
+
     saveHistories(histories) {
         const ok = this.set(CONFIG.STORAGE_KEYS.HISTORIES, histories);
         if (this.isCloudReady) {
@@ -171,6 +182,7 @@ const DB = {
                         }
                         if (typeof AuthService !== "undefined" && AuthService.getCurrentUser()) {
                             this.ensureChatPushSyncStarted();
+                            this.ensureSkipReportsSyncStarted();
                         }
                         this.flushPendingRegistrationsToCloud();
                     } else if (!this._isSigningIn) {
@@ -178,6 +190,7 @@ const DB = {
                         this._initialAuthChecked = true;
                         this.stopUsersSync();
                         this.stopChatPushSync();
+                        this.stopSkipReportsSync();
                         if (firstCheck && typeof AuthService !== "undefined" && AuthService.getCurrentUser()) {
                             AuthService.logout();
                         }
@@ -817,6 +830,125 @@ const DB = {
         this.chatPushInitializedRooms.clear();
     },
 
+    ensureSkipReportsSyncStarted() {
+        if (!this.firestore || !this.isCloudReady) return;
+        if (this.auth && !this.auth.currentUser) return;
+        if (this.skipReportsUnsub) return;
+
+        const minDate = this.getSyncMinDateString(14);
+        const query = this.firestore
+            .collection("skip_reports")
+            .where("mealDate", ">=", minDate);
+
+        this.skipReportsUnsub = query.onSnapshot(snapshot => {
+            this.trackSnapshotEgress("skip_reports", snapshot, "other");
+            const cloudRecent = [];
+            snapshot.forEach(doc => {
+                const data = doc.data();
+                if (data) cloudRecent.push({ ...data, id: data.id || doc.id });
+            });
+
+            const existingPast = this.getSkipReports().filter(r => r && r.mealDate && r.mealDate < minDate);
+            const merged = [...existingPast, ...cloudRecent];
+            this.saveSkipReportsLocal(merged);
+
+            const newPendingReports = [];
+            cloudRecent.forEach(r => {
+                if (r.status === "pending" && !this.skipReportsKnownPendingIds.has(r.id)) {
+                    if (this.skipReportsSyncInitialized) {
+                        newPendingReports.push(r);
+                    }
+                    this.skipReportsKnownPendingIds.add(r.id);
+                }
+            });
+            this.skipReportsSyncInitialized = true;
+
+            if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("cloud-data-updated", {
+                    detail: { collection: "skip_reports", newPendingReports }
+                }));
+            }
+        }, err => {
+            if (!err || err.code !== "permission-denied") {
+                this.handleCloudListenerError("skip_reports", err);
+            }
+        });
+        this.unsubscribers.push(this.skipReportsUnsub);
+    },
+
+    stopSkipReportsSync() {
+        if (typeof this.skipReportsUnsub === "function") {
+            try {
+                this.skipReportsUnsub();
+            } catch (e) {}
+            this.unsubscribers = this.unsubscribers.filter(u => u !== this.skipReportsUnsub);
+        }
+        this.skipReportsUnsub = null;
+        this.skipReportsKnownPendingIds.clear();
+        this.skipReportsSyncInitialized = false;
+    },
+
+    async saveSkipReportToCloud(reportObj) {
+        if (!this.firestore || !this.isCloudReady) {
+            return { ok: false, reason: "cloud_not_ready" };
+        }
+        if (!this.isBrowserOnline()) {
+            return { ok: false, reason: "offline", message: "Đang mất kết nối mạng. Không thể gửi báo cáo bỏ cơm lên máy chủ!" };
+        }
+        try {
+            await this.firestore
+                .collection("skip_reports")
+                .doc(String(reportObj.id))
+                .set(reportObj);
+            return { ok: true };
+        } catch (e) {
+            const code = e && e.code ? e.code : "";
+            if (code === "permission-denied") {
+                return {
+                    ok: false,
+                    reason: "permission-denied",
+                    message: "Chưa có quyền gửi báo cáo bỏ cơm trên Cloud Firestore Rules. Vui lòng báo Admin Publish file firestore.rules mới!"
+                };
+            }
+            return { ok: false, reason: code || "cloud_error", message: "Không thể gửi báo cáo bỏ cơm lên máy chủ lúc này!" };
+        }
+    },
+
+    async updateSkipReportOnCloud(reportId, patch) {
+        if (!this.firestore || !this.isCloudReady) {
+            return { ok: false, reason: "cloud_not_ready" };
+        }
+        if (!this.isBrowserOnline()) {
+            return { ok: false, reason: "offline", message: "Đang mất kết nối mạng. Không thể cập nhật trạng thái duyệt lúc này!" };
+        }
+        try {
+            await this.firestore
+                .collection("skip_reports")
+                .doc(String(reportId))
+                .set(patch, { merge: true });
+            return { ok: true };
+        } catch (e) {
+            const code = e && e.code ? e.code : "";
+            return {
+                ok: false,
+                reason: code || "cloud_error",
+                message: code === "permission-denied"
+                    ? "Chỉ Admin mới có quyền duyệt báo cáo bỏ cơm trên Cloud!"
+                    : "Không thể đồng bộ kết quả duyệt lên máy chủ lúc này!"
+            };
+        }
+    },
+
+    async deleteSkipReportOnCloud(reportId) {
+        if (!this.firestore || !this.isCloudReady) return { ok: false };
+        try {
+            await this.firestore.collection("skip_reports").doc(String(reportId)).delete();
+            return { ok: true };
+        } catch (e) {
+            return { ok: false, error: e };
+        }
+    },
+
     async sendChatMessageToCloud(roomId, msgObj) {
         if (!this.firestore || !this.isCloudReady) {
             return { ok: false, reason: "cloud_not_ready" };
@@ -1411,6 +1543,12 @@ const DB = {
                 this.set(this.PENDING_REGS_KEY, keptPending);
             }
 
+            const currentSkipReports = this.getSkipReports();
+            const keptSkipReports = currentSkipReports.filter(sr => !sr.mealDate || sr.mealDate >= cutoffDate);
+            if (keptSkipReports.length !== currentSkipReports.length) {
+                this.saveSkipReportsLocal(keptSkipReports);
+            }
+
             Array.from(this.loadedPastDates).forEach(d => {
                 if (d < cutoffDate) this.loadedPastDates.delete(d);
             });
@@ -1424,9 +1562,10 @@ const DB = {
             let cloudDeletedChats = 0;
 
             if (this.firestore && this.isCloudReady) {
-                const [regSnap, histSnap, ...chatSnaps] = await Promise.all([
+                const [regSnap, histSnap, skipSnap, ...chatSnaps] = await Promise.all([
                     this.firestore.collection("registrations").where("mealDate", "<", cutoffDate).get(),
                     this.firestore.collection("histories").where("mealDate", "<", cutoffDate).get(),
+                    this.firestore.collection("skip_reports").where("mealDate", "<", cutoffDate).get(),
                     ...chatRooms.map(rId =>
                         this.firestore.collection("chat_rooms").doc(rId).collection("messages")
                             .where("createdAt", "<", cutoffTimestamp)
@@ -1443,6 +1582,11 @@ const DB = {
                     cloudDeletedHists++;
                     deleteRefs.push(doc.ref);
                 });
+                if (skipSnap && typeof skipSnap.forEach === "function") {
+                    skipSnap.forEach(doc => {
+                        deleteRefs.push(doc.ref);
+                    });
+                }
                 chatSnaps.forEach(snap => {
                     if (!snap || typeof snap.forEach !== "function") return;
                     snap.forEach(doc => {
@@ -1883,13 +2027,14 @@ const DB = {
         }
 
         try {
-            const [membersSnap, usersSnap, authLinksSnap, appCacheSnap, regsSnap, histsSnap, ...chatSnaps] = await Promise.all([
+            const [membersSnap, usersSnap, authLinksSnap, appCacheSnap, regsSnap, histsSnap, skipReportsSnap, ...chatSnaps] = await Promise.all([
                 this.firestore.collection("members").get(),
                 this.firestore.collection("users").get(),
                 this.firestore.collection("auth_links").get(),
                 this.firestore.collection("app_cache").get(),
                 this.firestore.collection("registrations").get(),
                 this.firestore.collection("histories").get(),
+                this.firestore.collection("skip_reports").get(),
                 ...chatRooms.map(rId =>
                     this.firestore.collection("chat_rooms").doc(rId).collection("messages").get()
                 )
@@ -1913,6 +2058,7 @@ const DB = {
             const cacheStat = sumSnap("app_cache", appCacheSnap);
             const regStat = sumSnap("registrations", regsSnap);
             const histStat = sumSnap("histories", histsSnap);
+            const skipStat = sumSnap("skip_reports", skipReportsSnap);
 
             const cloudActiveMembers = [];
             if (membersSnap && typeof membersSnap.forEach === "function") {
@@ -1955,8 +2101,8 @@ const DB = {
 
             const accountsCount = memStat.count + usrStat.count + linkStat.count + cacheStat.count;
             const accountsBytes = memStat.bytes + usrStat.bytes + linkStat.bytes + cacheStat.bytes;
-            const totalDocs = accountsCount + regStat.count + histStat.count + chatCount;
-            const totalBytes = accountsBytes + regStat.bytes + histStat.bytes + chatBytes;
+            const totalDocs = accountsCount + regStat.count + histStat.count + skipStat.count + chatCount;
+            const totalBytes = accountsBytes + regStat.bytes + histStat.bytes + skipStat.bytes + chatBytes;
 
             // Ghi nhận băng thông thực tế đã tải cho chính lần đo này
             this.trackCloudEgressBytes("chat", chatBytes);
@@ -1984,7 +2130,7 @@ const DB = {
                 breakdown: {
                     chat: { count: chatCount, imageCount: chatImageCount, imageBytes: chatImageBytes, bytes: chatBytes, byRoom: chatByRoom },
                     registrations: regStat,
-                    histories: histStat,
+                    histories: { count: histStat.count + skipStat.count, bytes: histStat.bytes + skipStat.bytes },
                     accountsAndConfig: { count: accountsCount, bytes: accountsBytes }
                 }
             };

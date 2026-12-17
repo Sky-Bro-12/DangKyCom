@@ -478,5 +478,181 @@ const AdminService = {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
+    },
+
+    getPendingSkipReports() {
+        if (typeof MealService === "undefined" || typeof MealService.getSkipReports !== "function") return [];
+        return MealService.getSkipReports().filter(r => r && r.status === "pending");
+    },
+
+    async reviewSkipReport(reportId, approve, reviewNote = "") {
+        if (typeof AuthService !== "undefined" && typeof AuthService.isAdmin === "function" && !AuthService.isAdmin()) {
+            return {
+                success: false,
+                message: "Chỉ tài khoản Admin mới có quyền duyệt báo cáo bỏ cơm!"
+            };
+        }
+
+        const reports = (typeof DB !== "undefined" && typeof DB.getSkipReports === "function")
+            ? DB.getSkipReports()
+            : [];
+        const targetIndex = reports.findIndex(r => r && r.id === reportId);
+        if (targetIndex < 0) {
+            return { success: false, message: "Không tìm thấy báo cáo bỏ cơm này!" };
+        }
+
+        const report = reports[targetIndex];
+        if (report.status !== "pending") {
+            return { success: false, message: "Báo cáo này đã được xử lý trước đó!" };
+        }
+
+        if (typeof DB !== "undefined" && typeof DB.isPublicCloudMode === "function" && DB.isPublicCloudMode() && (!DB.isCloudReady || !DB.isBrowserOnline())) {
+            return {
+                success: false,
+                message: "Chưa kết nối được máy chủ Cloud Firestore. Vui lòng kiểm tra mạng trước khi duyệt!"
+            };
+        }
+
+        const currentUser = (typeof AuthService !== "undefined" && typeof AuthService.getCurrentUser === "function")
+            ? AuthService.getCurrentUser()
+            : null;
+        const adminName = (currentUser && currentUser.fullName) ? currentUser.fullName : "Quản Trị Viên Hệ Thống";
+        const adminUserId = (currentUser && currentUser.userName) ? currentUser.userName : "admin";
+        const cleanReviewNote = String(reviewNote || "").trim().slice(0, 300);
+        const nowMs = TimeSimulator.now().getTime();
+        const nowIso = TimeSimulator.now().toISOString();
+        const nextStatus = approve ? "approved" : "rejected";
+
+        let nextAllRegistrations = null;
+        let updatedRegRecord = null;
+        let nextAllHistories = null;
+        let newHistoryRecord = null;
+
+        if (approve) {
+            const allRegistrations = DB.getRegistrations().map(r => ({ ...r }));
+            const existingIdx = allRegistrations.findIndex(r =>
+                Number(r.memberId) === Number(report.memberId) &&
+                r.mealDate === report.mealDate &&
+                Number(r.mealType) === Number(report.mealType)
+            );
+            const oldStatus = existingIdx >= 0 ? allRegistrations[existingIdx].status : report.reportedStatus;
+            const noteSuffix = report.note ? ` - ${report.note}` : "";
+            const reviewSuffix = cleanReviewNote ? ` | Duyệt: ${cleanReviewNote}` : "";
+            const reasonText = `Bỏ cơm (Báo: ${report.reporterName}${noteSuffix}${reviewSuffix})`;
+
+            if (existingIdx >= 0) {
+                const ex = allRegistrations[existingIdx];
+                ex.memberId = Number(report.memberId);
+                ex.mealDate = report.mealDate;
+                ex.mealType = Number(report.mealType);
+                ex.status = CONFIG.MEAL_STATUS.NO_MEAL.id;
+                ex.registeredAt = nowIso;
+                ex.registeredBy = adminName;
+                ex.isOverride = true;
+                ex.isSkipApproved = true;
+                ex.afterMealConfirmed = false;
+                ex.afterMealConfirmedAt = null;
+                ex.lateReason = reasonText;
+                updatedRegRecord = ex;
+            } else {
+                const newRegId = allRegistrations.length > 0
+                    ? Math.max(...allRegistrations.map(r => Number(r.id) || 0)) + 1
+                    : 1;
+                updatedRegRecord = {
+                    id: newRegId,
+                    memberId: Number(report.memberId),
+                    mealDate: report.mealDate,
+                    mealType: Number(report.mealType),
+                    status: CONFIG.MEAL_STATUS.NO_MEAL.id,
+                    registeredAt: nowIso,
+                    registeredBy: adminName,
+                    isOverride: true,
+                    isSkipApproved: true,
+                    afterMealConfirmed: false,
+                    afterMealConfirmedAt: null,
+                    lateReason: reasonText
+                };
+                allRegistrations.push(updatedRegRecord);
+            }
+            nextAllRegistrations = allRegistrations;
+
+            const allHistories = DB.getHistories().map(h => ({ ...h }));
+            const newHistoryId = allHistories.length > 0
+                ? Math.max(...allHistories.map(h => Number(h.id) || 0)) + 1
+                : 1;
+            newHistoryRecord = {
+                id: newHistoryId,
+                memberId: Number(report.memberId),
+                mealDate: report.mealDate,
+                mealType: Number(report.mealType),
+                oldStatus: oldStatus,
+                newStatus: CONFIG.MEAL_STATUS.NO_MEAL.id,
+                actorName: adminName,
+                actorUserId: adminUserId,
+                actionAt: nowIso,
+                actionType: "SKIP_APPROVED",
+                reason: reasonText
+            };
+            allHistories.push(newHistoryRecord);
+            nextAllHistories = allHistories;
+
+            if (typeof DB !== "undefined" && DB.isCloudReady) {
+                const regCloudRes = await DB.saveRegistrationItemsToCloud([updatedRegRecord], { queueOnFailure: false });
+                if (!regCloudRes || !regCloudRes.synced) {
+                    return {
+                        success: false,
+                        message: "Không thể cập nhật trạng thái Không ăn lên máy chủ Cloud lúc này. Vui lòng thử lại!"
+                    };
+                }
+            }
+        }
+
+        const patch = {
+            status: nextStatus,
+            reviewedAt: nowMs,
+            reviewedBy: adminName,
+            reviewNote: cleanReviewNote
+        };
+
+        if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.updateSkipReportOnCloud === "function") {
+            const cloudRes = await DB.updateSkipReportOnCloud(reportId, patch);
+            if (!cloudRes.ok) {
+                return {
+                    success: false,
+                    message: cloudRes.message || "Không thể đồng bộ kết quả duyệt báo cáo lên Cloud!"
+                };
+            }
+        }
+
+        if (approve && nextAllRegistrations && nextAllHistories) {
+            DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, nextAllRegistrations);
+            DB.set(CONFIG.STORAGE_KEYS.HISTORIES, nextAllHistories);
+            if (typeof DB !== "undefined" && DB.isCloudReady && newHistoryRecord) {
+                DB.saveSingleDocToCloud("histories", String(newHistoryRecord.id), newHistoryRecord);
+            }
+        }
+
+        const updatedReports = reports.map(r => (r && r.id === reportId) ? { ...r, ...patch } : r);
+        DB.saveSkipReportsLocal(updatedReports);
+
+        return {
+            success: true,
+            approved: Boolean(approve),
+            message: approve
+                ? `✅ Đã duyệt báo cáo bỏ cơm: chuyển ${report.memberName} sang "Không ăn"!`
+                : `❌ Đã từ chối báo cáo bỏ cơm của ${report.memberName}.`
+        };
+    },
+
+    async deleteSkipReport(reportId) {
+        if (typeof AuthService !== "undefined" && typeof AuthService.isAdmin === "function" && !AuthService.isAdmin()) {
+            return { success: false, message: "Chỉ Admin mới có quyền xóa báo cáo!" };
+        }
+        if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.deleteSkipReportOnCloud === "function") {
+            await DB.deleteSkipReportOnCloud(reportId);
+        }
+        const nextList = DB.getSkipReports().filter(r => r && r.id !== reportId);
+        DB.saveSkipReportsLocal(nextList);
+        return { success: true, message: "Đã xóa bản ghi báo cáo bỏ cơm." };
     }
 };

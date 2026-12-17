@@ -114,6 +114,29 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Báo cáo người bỏ cơm (khi đã đánh Ăn đúng giờ hoặc Ăn sau):
+    // Bất kỳ tài khoản hợp lệ nào cũng tạo được báo cáo chờ Admin duyệt; chỉ Admin mới được duyệt/từ chối/xóa
+    match /skip_reports/{reportId} {
+      allow read: if isAdmin() || isProvisionedUser();
+      allow create: if isAdmin() || (
+        isProvisionedUser() &&
+        authMemberId() != null &&
+        isActiveMember(authMemberId()) &&
+        request.resource.data.memberId is number &&
+        request.resource.data.mealDate is string &&
+        request.resource.data.mealDate.size() == 10 &&
+        request.resource.data.mealType in [0, 1, 2] &&
+        request.resource.data.reportedStatus in [0, 2] &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.reporterKey == ('member_' + string(authMemberId())) &&
+        request.resource.data.note is string &&
+        request.resource.data.note.size() <= 300 &&
+        request.resource.data.createdAt is number &&
+        reportId == (request.resource.data.mealDate + '_' + string(request.resource.data.memberId) + '_' + string(request.resource.data.mealType))
+      );
+      allow update, delete: if isAdmin();
+    }
+
     // Trò chuyện nội bộ (3 nhóm: general, dutu, priests; Admin luôn ở trong cả 3 nhóm)
     // Hỗ trợ gửi tin nhắn chữ và/hoặc hình ảnh nén (tối đa 350 KB)
     match /chat_rooms/{roomId}/messages/{messageId} {

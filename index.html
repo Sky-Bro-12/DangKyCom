@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261216-1">
+    <link rel="stylesheet" href="css/style.css?v=20261217-1">
 </head>
 
 <body>
@@ -334,6 +334,8 @@
                 </div>
             </div>
 
+            <div id="adminMealsSkipAlert" class="mb-3 d-none"></div>
+
             <div class="card shadow-sm">
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -569,6 +571,8 @@
                 </div>
             </div>
 
+            <div id="adminMealsSkipAlert" class="mb-3 d-none"></div>
+
             <div class="card shadow-sm">
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -698,6 +702,8 @@
                     </div>
                 </div>
             </div>
+
+            <div id="adminMealsSkipAlert" class="mb-3 d-none"></div>
 
             <div class="card shadow-sm">
                 <div class="card-body p-0">
@@ -1220,6 +1226,147 @@
                 </div>
         </section>
 
+        <!-- 9B. MÀN HÌNH BÁO BỎ CƠM & ADMIN DUYỆT BỎ CƠM (DÀNH CHO MỌI TÀI KHOẢN ĐÃ ĐĂNG NHẬP) -->
+        <section id="view-skip-reports" class="app-view d-none">
+            <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+                <div>
+                    <h2 class="fw-bold text-dark mb-1" id="skipReportsViewTitle">🚩 BÁO NGƯỜI BỎ CƠM (KHÔNG ĂN)</h2>
+                    <p class="text-muted small mb-0" id="skipReportsViewSubtitle">
+                        Đánh dấu thành viên đã đăng ký <strong>Ăn đúng giờ</strong> hoặc <strong>Ăn sau</strong> nhưng thực tế bỏ cơm. Báo cáo sẽ được gửi về cho tài khoản <strong>Admin duyệt</strong>.
+                    </p>
+                </div>
+                <div class="d-flex gap-2">
+                    <a href="#meal-register" id="skipReportsBackBtn" class="btn btn-outline-secondary">⬅️ Quay lại</a>
+                </div>
+            </div>
+
+            <!-- KHU VỰC DUYỆT BÁO CÁO (CHỈ HIỂN THỊ CHO ADMIN) -->
+            <div id="skipReportsAdminQueueCard" class="card shadow-sm mb-4 border-warning d-none">
+                <div class="card-header bg-warning text-dark fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span>⏳ DANH SÁCH CHỜ ADMIN DUYỆT BỎ CƠM</span>
+                    <span class="badge bg-danger text-white fs-6" id="skipReportsPendingBadge">0 chờ duyệt</span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-hover text-center align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 50px;">STT</th>
+                                    <th>Ngày & Bữa</th>
+                                    <th class="text-start">Người bỏ cơm</th>
+                                    <th>Trạng thái đã đánh</th>
+                                    <th class="text-start">Người báo cáo</th>
+                                    <th class="text-start">Ghi chú</th>
+                                    <th style="min-width: 190px;">Admin xử lý</th>
+                                </tr>
+                            </thead>
+                            <tbody id="skipReportsPendingTableBody">
+                                <!-- Render động bởi app.js -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- DANH SÁCH CHỌN NGƯỜI ĐỂ ĐÁNH DẤU BỎ CƠM (TẤT CẢ TÀI KHOẢN ĐỀU DÙNG ĐƯỢC) -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-danger text-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span>🚩 ĐÁNH DẤU NGƯỜI BỎ CƠM (ĐÃ ĐÁNH ĂN ĐÚNG GIỜ / ĂN SAU)</span>
+                    <span class="badge bg-light text-dark" id="skipCandidatesCountBadge">0 lượt đủ điều kiện</span>
+                </div>
+                <div class="card-body border-bottom bg-light">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold small mb-1">Ngày bữa ăn:</label>
+                            <input type="date" id="skipReportDate" class="form-control form-control-sm"
+                                onchange="App.handleSkipReportDateChange(this.value)">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold small mb-1">Bữa ăn:</label>
+                            <select id="skipReportMealFilter" class="form-select form-select-sm"
+                                onchange="App.renderSkipCandidatesTable()">
+                                <option value="all">-- Tất cả bữa --</option>
+                                <option value="0">🌅 Bữa sáng</option>
+                                <option value="1">☀️ Bữa trưa</option>
+                                <option value="2">🌇 Bữa chiều</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold small mb-1">Vai trò:</label>
+                            <select id="skipReportRoleFilter" class="form-select form-select-sm"
+                                onchange="App.renderSkipCandidatesTable()">
+                                <option value="all">-- Tất cả --</option>
+                                <option value="Cha">⛪ Cha/Thầy</option>
+                                <option value="Dự tu">👤 Dự tu</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold small mb-1">Trạng thái gốc:</label>
+                            <select id="skipReportStatusFilter" class="form-select form-select-sm"
+                                onchange="App.renderSkipCandidatesTable()">
+                                <option value="all">Ăn đúng giờ & Ăn sau</option>
+                                <option value="0">✅ Chỉ Ăn đúng giờ</option>
+                                <option value="2">⏳ Chỉ Ăn sau</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold small mb-1">Tìm theo tên:</label>
+                            <input type="text" id="skipReportSearchInput" class="form-control form-control-sm"
+                                placeholder="🔍 Nhập tên thành viên..." oninput="App.renderSkipCandidatesTable()">
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive" style="max-height: 480px; overflow-y: auto;">
+                        <table class="table table-bordered table-hover text-center align-middle mb-0">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th style="width: 50px;">STT</th>
+                                    <th class="text-start">Thành viên</th>
+                                    <th>Vai trò</th>
+                                    <th>Bữa ăn</th>
+                                    <th>Trạng thái đã đánh</th>
+                                    <th>Tình trạng báo bỏ cơm</th>
+                                    <th style="min-width: 150px;">Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="skipCandidatesTableBody">
+                                <!-- Render động bởi app.js -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- LỊCH SỬ BÁO BỎ CƠM -->
+            <div class="card shadow-sm">
+                <div class="card-header bg-secondary text-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span id="skipReportsHistoryTitle">📜 LỊCH SỬ BÁO BỎ CƠM ĐÃ GỬI</span>
+                    <span class="badge bg-light text-dark" id="skipReportsHistoryCountBadge">0 báo cáo</span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
+                        <table class="table table-bordered table-hover text-center align-middle mb-0">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th style="width: 50px;">STT</th>
+                                    <th>Ngày & Bữa</th>
+                                    <th class="text-start">Người bị báo bỏ cơm</th>
+                                    <th>Trạng thái đã đánh</th>
+                                    <th class="text-start">Người báo</th>
+                                    <th class="text-start">Ghi chú</th>
+                                    <th>Kết quả Admin duyệt</th>
+                                </tr>
+                            </thead>
+                            <tbody id="skipReportsHistoryTableBody">
+                                <!-- Render động bởi app.js -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- 10. MÀN HÌNH TRÒ CHUYỆN NỘI BỘ (3 NHÓM: CHUNG, DỰ TU, CHA/THẦY - ĐỀU CÓ ADMIN) -->
         <section id="view-chat" class="app-view d-none">
             <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
@@ -1662,6 +1809,39 @@
         </div>
     </div>
 
+    <!-- MODAL ĐÁNH DẤU NGƯỜI BỎ CƠM (GỬI VỀ ADMIN DUYỆT) -->
+    <div class="modal fade" id="skipMealReportModal" tabindex="-1" aria-labelledby="skipMealReportModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold" id="skipMealReportModalLabel">🚩 Báo Người Bỏ Cơm (Chờ Admin Duyệt)</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="alert alert-light border mb-3">
+                        <div class="mb-1"><strong>Thành viên:</strong> <span id="skipModalMemberName" class="text-primary">-</span></div>
+                        <div class="mb-1"><strong>Bữa ăn:</strong> <span id="skipModalMealInfo">-</span></div>
+                        <div><strong>Trạng thái hiện tại:</strong> <span id="skipModalCurrentStatus">-</span></div>
+                    </div>
+                    <div class="mb-2">
+                        <label for="skipModalNoteInput" class="form-label fw-bold">Ghi chú / Lý do (không bắt buộc):</label>
+                        <textarea id="skipModalNoteInput" class="form-control" rows="2" maxlength="300"
+                            placeholder="Ví dụ: Còn nguyên phần cơm không ăn, đi vắng không báo..."></textarea>
+                    </div>
+                    <div class="small text-muted">
+                        Báo cáo sẽ gửi về tài khoản <strong>Admin</strong> xem xét. Khi Admin duyệt, trạng thái bữa ăn mới chuyển thành <strong>Không ăn</strong>.
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+                    <button type="button" id="skipModalSubmitBtn" class="btn btn-danger fw-bold" onclick="App.submitSkipMealReportModal()">
+                        📤 Gửi Admin duyệt
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL ĐO DUNG LƯỢNG CLOUD FIRESTORE (DÀNH CHO ADMIN) -->
     <div class="modal fade" id="cloudStorageModal" tabindex="-1" aria-labelledby="cloudStorageModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -1693,18 +1873,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261216-1"></script>
-    <script src="js/firebase-config.js?v=20261216-1"></script>
-    <script src="js/timeSimulator.js?v=20261216-1"></script>
-    <script src="js/db.js?v=20261216-1"></script>
-    <script src="js/auth.js?v=20261216-1"></script>
-    <script src="js/notificationService.js?v=20261216-1"></script>
-    <script src="js/mealService.js?v=20261216-1"></script>
-    <script src="js/adminService.js?v=20261216-1"></script>
-    <script src="js/memberService.js?v=20261216-1"></script>
-    <script src="js/chatService.js?v=20261216-1"></script>
-    <script src="js/scheduler.js?v=20261216-1"></script>
-    <script src="js/app.js?v=20261216-1"></script>
+    <script src="js/config.js?v=20261217-1"></script>
+    <script src="js/firebase-config.js?v=20261217-1"></script>
+    <script src="js/timeSimulator.js?v=20261217-1"></script>
+    <script src="js/db.js?v=20261217-1"></script>
+    <script src="js/auth.js?v=20261217-1"></script>
+    <script src="js/notificationService.js?v=20261217-1"></script>
+    <script src="js/mealService.js?v=20261217-1"></script>
+    <script src="js/adminService.js?v=20261217-1"></script>
+    <script src="js/memberService.js?v=20261217-1"></script>
+    <script src="js/chatService.js?v=20261217-1"></script>
+    <script src="js/scheduler.js?v=20261217-1"></script>
+    <script src="js/app.js?v=20261217-1"></script>
 </body>
 
 </html>

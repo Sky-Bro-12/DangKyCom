@@ -103,6 +103,7 @@ const CONFIG = {
         MEAL_DEADLINES: "meal_app_meal_deadlines",
         MEAL_TIMES: "meal_app_meal_times",
         CHAT_MESSAGES: "meal_app_chat_messages",
+        SKIP_REPORTS: "meal_app_skip_reports",
         PUSH_WORKER_URL: "meal_app_push_worker_url",
         PUSH_DEVICE_ID: "meal_app_push_device_id"
     }

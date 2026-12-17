@@ -645,5 +645,204 @@ const MealService = {
                 statusInfo: getMealStatusInfo(r.status)
             };
         });
+    },
+
+    // ==========================================
+    // BÁO CÁO NGƯỜI BỎ CƠM (CHỜ ADMIN DUYỆT)
+    // ==========================================
+    getSkipReports() {
+        const list = (typeof DB !== "undefined" && typeof DB.getSkipReports === "function")
+            ? DB.getSkipReports()
+            : [];
+        return [...list].sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+    },
+
+    getSkipReportKey(memberId, dateStr, mealType) {
+        return `${dateStr}_${Number(memberId)}_${Number(mealType)}`;
+    },
+
+    getSkipReportForMeal(memberId, dateStr, mealType) {
+        const key = this.getSkipReportKey(memberId, dateStr, mealType);
+        return this.getSkipReports().find(r =>
+            r && (r.id === key || (Number(r.memberId) === Number(memberId) && r.mealDate === dateStr && Number(r.mealType) === Number(mealType)))
+        ) || null;
+    },
+
+    // Chỉ lấy các thành viên đang có trạng thái "Ăn đúng giờ" hoặc "Ăn sau" để đánh dấu bỏ cơm
+    getEligibleSkipCandidates(dateStr, mealTypeFilter = "all") {
+        const activeMembers = DB.getMembers().filter(m => m.isActive);
+        const registrations = DB.getRegistrations().filter(r => r.mealDate === dateStr);
+        const reportsMap = new Map();
+        this.getSkipReports()
+            .filter(r => r && r.mealDate === dateStr)
+            .forEach(r => {
+                reportsMap.set(this.getSkipReportKey(r.memberId, r.mealDate, r.mealType), r);
+            });
+
+        const mealTypes = [
+            CONFIG.MEAL_TYPES.BREAKFAST,
+            CONFIG.MEAL_TYPES.LUNCH,
+            CONFIG.MEAL_TYPES.DINNER
+        ].filter(m => mealTypeFilter === "all" || Number(m.id) === Number(mealTypeFilter));
+
+        const results = [];
+        mealTypes.forEach(meal => {
+            activeMembers.forEach(member => {
+                const defaultStatusId = getDefaultMealStatusId(dateStr, meal.id, member);
+                const reg = registrations.find(r => Number(r.mealType) === Number(meal.id) && Number(r.memberId) === Number(member.id));
+                const effectiveStatus = (reg && reg.status !== null && reg.status !== undefined && Number(reg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+                    ? Number(reg.status)
+                    : defaultStatusId;
+
+                const key = this.getSkipReportKey(member.id, dateStr, meal.id);
+                const existingReport = reportsMap.get(key) || null;
+
+                const isEligibleStatus =
+                    effectiveStatus === CONFIG.MEAL_STATUS.ON_TIME.id ||
+                    effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id;
+
+                // Nếu Admin vừa duyệt xong thì trạng thái chuyển sang Không ăn, vẫn giữ hiển thị trong ngày nếu muốn theo dõi badge "Đã duyệt"
+                if (!isEligibleStatus && !(existingReport && existingReport.status === "approved")) {
+                    return;
+                }
+
+                results.push({
+                    memberId: Number(member.id),
+                    memberName: member.fullName,
+                    memberRole: normalizeMemberRole(member.role),
+                    roleInfo: getRoleInfo(member.role),
+                    mealDate: dateStr,
+                    mealType: meal.id,
+                    mealInfo: meal,
+                    status: effectiveStatus,
+                    statusInfo: getMealStatusInfo(effectiveStatus),
+                    afterMealConfirmed: effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? Boolean(reg && reg.afterMealConfirmed) : false,
+                    lateReason: reg && reg.lateReason ? reg.lateReason : "",
+                    skipReport: existingReport
+                });
+            });
+        });
+
+        results.sort((a, b) => {
+            if (a.mealType !== b.mealType) return a.mealType - b.mealType;
+            const roleA = a.memberRole === CONFIG.ROLES.PRIEST ? 0 : 1;
+            const roleB = b.memberRole === CONFIG.ROLES.PRIEST ? 0 : 1;
+            if (roleA !== roleB) return roleA - roleB;
+            return a.memberName.localeCompare(b.memberName, "vi");
+        });
+
+        return results;
+    },
+
+    async submitSkipReport({ memberId, dateStr, mealType, note = "" }) {
+        const currentUser = (typeof AuthService !== "undefined" && typeof AuthService.getCurrentUser === "function")
+            ? AuthService.getCurrentUser()
+            : null;
+        if (!currentUser) {
+            return { success: false, message: "Vui lòng đăng nhập tài khoản để đánh dấu bỏ cơm!" };
+        }
+
+        if (!memberId || !dateStr || ![0, 1, 2].includes(Number(mealType))) {
+            return { success: false, message: "Thông tin bữa ăn hoặc thành viên không hợp lệ!" };
+        }
+
+        const todayStr = TimeSimulator.getTodayString();
+        if (dateStr > todayStr) {
+            return { success: false, message: "Chỉ có thể đánh dấu bỏ cơm cho ngày hôm nay hoặc những ngày đã qua!" };
+        }
+
+        const targetMember = DB.getMembers().find(m => Number(m.id) === Number(memberId) && m.isActive);
+        if (!targetMember) {
+            return { success: false, message: "Không tìm thấy thành viên đang hoạt động!" };
+        }
+
+        const regs = DB.getRegistrations().filter(r =>
+            r.mealDate === dateStr &&
+            Number(r.mealType) === Number(mealType) &&
+            Number(r.memberId) === Number(memberId)
+        );
+        const reg = regs[0] || null;
+        const defaultStatusId = getDefaultMealStatusId(dateStr, Number(mealType), targetMember);
+        const effectiveStatus = (reg && reg.status !== null && reg.status !== undefined && Number(reg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+            ? Number(reg.status)
+            : defaultStatusId;
+
+        if (effectiveStatus !== CONFIG.MEAL_STATUS.ON_TIME.id && effectiveStatus !== CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
+            return {
+                success: false,
+                message: "Chỉ có thể đánh dấu bỏ cơm khi thành viên đang ở trạng thái Ăn đúng giờ hoặc Ăn sau!"
+            };
+        }
+
+        const existing = this.getSkipReportForMeal(memberId, dateStr, mealType);
+        if (existing) {
+            if (existing.status === "pending") {
+                return { success: false, message: "Trường hợp này đã được báo bỏ cơm và đang chờ Admin duyệt!" };
+            }
+            if (existing.status === "approved") {
+                return { success: false, message: "Trường hợp này đã được Admin duyệt bỏ cơm trước đó!" };
+            }
+            if (existing.status === "rejected" && normalizeMemberRole(currentUser.role) !== CONFIG.ROLES.ADMIN) {
+                return { success: false, message: "Báo cáo cho bữa ăn này đã được Admin xem xét từ chối trước đó!" };
+            }
+        }
+
+        const isAdmin = normalizeMemberRole(currentUser.role) === CONFIG.ROLES.ADMIN;
+        const reporterMember = (!isAdmin && typeof AuthService.getCurrentMember === "function")
+            ? AuthService.getCurrentMember()
+            : null;
+        if (!isAdmin && (!reporterMember || !reporterMember.isActive)) {
+            return { success: false, message: "Tài khoản của bạn đã bị khóa hoặc chưa liên kết thành viên!" };
+        }
+
+        const reportId = this.getSkipReportKey(memberId, dateStr, mealType);
+        const reportObj = {
+            id: reportId,
+            memberId: Number(memberId),
+            memberName: targetMember.fullName,
+            memberRole: normalizeMemberRole(targetMember.role),
+            mealDate: dateStr,
+            mealType: Number(mealType),
+            reportedStatus: effectiveStatus,
+            status: "pending",
+            reporterKey: isAdmin ? "admin" : `member_${Number(reporterMember.id)}`,
+            reporterMemberId: reporterMember ? Number(reporterMember.id) : 0,
+            reporterName: isAdmin
+                ? (currentUser.fullName || "Quản Trị Viên Hệ Thống")
+                : reporterMember.fullName,
+            reporterRole: normalizeMemberRole(currentUser.role),
+            note: String(note || "").trim().slice(0, 300),
+            createdAt: TimeSimulator.now().getTime(),
+            reviewedAt: null,
+            reviewedBy: null,
+            reviewNote: ""
+        };
+
+        if (typeof DB !== "undefined" && typeof DB.isPublicCloudMode === "function" && DB.isPublicCloudMode() && (!DB.isCloudReady || !DB.isBrowserOnline())) {
+            return {
+                success: false,
+                message: "Chưa kết nối được máy chủ Cloud Firestore. Vui lòng bật mạng để gửi báo cáo về Admin!"
+            };
+        }
+
+        if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.saveSkipReportToCloud === "function") {
+            const cloudRes = await DB.saveSkipReportToCloud(reportObj);
+            if (!cloudRes.ok) {
+                return {
+                    success: false,
+                    message: cloudRes.message || "Không thể gửi báo cáo bỏ cơm lên máy chủ lúc này!"
+                };
+            }
+        }
+
+        const currentList = this.getSkipReports().filter(r => r && r.id !== reportId);
+        currentList.unshift(reportObj);
+        DB.saveSkipReportsLocal(currentList);
+
+        return {
+            success: true,
+            report: reportObj,
+            message: `✅ Đã gửi báo cáo bỏ cơm cho ${targetMember.fullName} về tài khoản Admin duyệt!`
+        };
     }
 };
