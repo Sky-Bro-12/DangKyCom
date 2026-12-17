@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261217-9">
+    <link rel="stylesheet" href="css/style.css?v=20261217-10">
 </head>
 
 <body>
@@ -519,95 +519,11 @@
             </div>
         </section>
 
-        <!-- 4. MÀN HÌNH QUẢN LÝ ĐĂNG KÝ CƠM (ADMIN) -->
-        <section id="view-admin-meals" class="app-view d-none">
-            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-                <h2 class="fw-bold text-dark mb-0">QUẢN LÝ ĐĂNG KÝ CƠM</h2>
-                <div class="d-flex flex-wrap gap-2">
-                    <a href="#admin-reminders" class="btn btn-warning text-dark">
-                        🔔 Nhắc nhở thành viên
-                    </a>
-                    <a href="#admin-override" class="btn btn-primary">
-                        + Đăng ký cơm thay
-                    </a>
-                    <a href="#admin-history" class="btn btn-info text-white">
-                        🕒 Lịch sử thay đổi
-                    </a>
-                    <a href="#skip-reports" class="btn btn-danger fw-bold">
-                        🚩 Duyệt bỏ cơm <span id="adminMealsSkipBtnBadge" class="badge bg-light text-danger ms-1 d-none">0</span>
-                    </a>
-                    <a href="#admin-members" class="btn btn-secondary fw-bold">
-                        👥 Thành viên
-                    </a>
-                    <a href="#public-stats" class="btn btn-warning text-dark fw-bold" title="Chuyển đến trang QR chung (Thống kê công khai)">
-                        📱 Trang QR chung
-                    </a>
-                    <a href="#admin-stats" class="btn btn-success">
-                        📊 Thống kê suất ăn
-                    </a>
-                </div>
-            </div>
-
-            <div class="card shadow-sm mb-4">
-                <div class="card-body">
-                    <div class="row align-items-center g-3">
-                        <div class="col-md-4">
-                            <label class="form-label fw-bold">Chọn ngày xem danh sách:</label>
-                            <input type="date" id="adminMealDate" class="form-control"
-                                onchange="App.handleAdminDateChange(this.value)">
-                        </div>
-                        <div class="col-md-8 text-md-end">
-                            <div class="d-flex flex-wrap justify-content-md-end gap-2">
-                                <button type="button" class="btn btn-outline-primary btn-sm fw-bold admin-measure-cloud-btn"
-                                    data-default-label="📊 Đo dung lượng Cloud"
-                                    onclick="App.handleMeasureCloudStorage(this)"
-                                    title="Đo tổng dung lượng dữ liệu & băng thông thực tế trên Firebase Cloud (tối đa 1 lần / 3 ngày)">
-                                    📊 Đo dung lượng Cloud
-                                </button>
-                                <button type="button" class="btn btn-outline-danger btn-sm fw-bold admin-cleanup-history-btn"
-                                    onclick="App.handleCleanupOldHistory(this)">
-                                    🧹 Dọn lịch sử cũ (&gt; 1 tháng)
-                                </button>
-                            </div>
-                            <div class="small text-muted mt-1">
-                                Tự động dọn mỗi ngày khi Admin đăng nhập cho các dữ liệu quá 1 tháng.
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div id="adminMealsSkipAlert" class="mb-3 d-none"></div>
-
-            <div class="card shadow-sm">
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-hover text-center align-middle mb-0">
-                            <thead class="table-dark">
-                                <tr>
-                                    <th style="width: 60px;">STT</th>
-                                    <th class="text-start">Thành viên</th>
-                                    <th>Vai trò</th>
-                                    <th>Bữa ăn</th>
-                                    <th>Trạng thái</th>
-                                    <th>Thời điểm đăng ký</th>
-                                    <th class="text-start">Lý do ghi chú</th>
-                                </tr>
-                            </thead>
-                            <tbody id="adminMealTableBody">
-                                <!-- Render động bởi app.js -->
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </section>
-
         <!-- 5. MÀN HÌNH ĐĂNG KÝ CƠM THAY (ADMIN OVERRIDE) -->
         <section id="view-admin-override" class="app-view d-none">
             <div class="d-flex justify-content-between align-items-center mb-4">
                 <h2 class="fw-bold text-dark">ĐĂNG KÝ CƠM THAY</h2>
-                <a href="#admin-meals" class="btn btn-outline-secondary">⬅️ Quay lại danh sách</a>
+                <a href="#admin-stats" class="btn btn-outline-secondary">⬅️ Quay lại thống kê</a>
             </div>
 
             <div class="card shadow-sm">
@@ -677,7 +593,7 @@
         <section id="view-admin-history" class="app-view d-none">
             <div class="d-flex justify-content-between align-items-center mb-4">
                 <h2 class="fw-bold text-dark">LỊCH SỬ ĐĂNG KÝ CƠM THAY</h2>
-                <a href="#admin-meals" class="btn btn-outline-secondary">⬅️ Danh sách cơm</a>
+                <a href="#admin-stats" class="btn btn-outline-secondary">⬅️ Thống kê</a>
             </div>
 
             <div class="card shadow-sm mb-4">
@@ -736,7 +652,7 @@
             </div>
         </section>
 
-        <!-- 7. MÀN HÌNH THỐNG KÊ SUẤT ĂN -->
+        <!-- 7. MÀN HÌNH THỐNG KÊ SUẤT ĂN (TRANG CHÍNH ADMIN) -->
         <section id="view-admin-stats" class="app-view d-none">
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
                     <h2 class="fw-bold text-dark mb-2 mb-md-0">THỐNG KÊ SỐ LƯỢNG SUẤT ĂN</h2>
@@ -750,20 +666,30 @@
                         <button class="btn btn-outline-success me-2" onclick="App.handleExportStatsCsv()">
                             📥 Xuất Excel (CSV)
                         </button>
-                        <button class="btn btn-outline-primary me-2" onclick="window.print()">
+                        <button class="btn btn-outline-primary" onclick="window.print()">
                             🖨️ In báo cáo
                         </button>
-                        <a href="#admin-meals" class="btn btn-outline-secondary">⬅️ Danh sách cơm</a>
                     </div>
                 </div>
 
+                <div id="adminMealsSkipAlert" class="mb-4 d-none d-print-none"></div>
+
                 <div class="card shadow-sm mb-4">
                     <div class="card-body">
-                        <div class="row align-items-center">
+                        <div class="row align-items-center g-3">
                             <div class="col-md-4">
                                 <label class="form-label fw-bold">Chọn ngày thống kê:</label>
                                 <input type="date" id="adminStatsDate" class="form-control"
                                     onchange="App.renderAdminStats(this.value)">
+                            </div>
+                            <div class="col-md-8 text-md-end d-print-none">
+                                <button type="button" class="btn btn-outline-danger btn-sm fw-bold admin-cleanup-history-btn"
+                                    onclick="App.handleCleanupOldHistory(this)">
+                                    🧹 Dọn lịch sử cũ (&gt; 1 tháng)
+                                </button>
+                                <div class="small text-muted mt-1">
+                                    Tự động dọn mỗi ngày khi Admin đăng nhập cho các dữ liệu quá 1 tháng.
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -907,7 +833,7 @@
                     <button class="btn btn-outline-primary me-2" onclick="App.showReminderZaloConfigModal()">
                         ⚙️ Cấu hình Nhóm Zalo
                     </button>
-                    <a href="#admin-meals" class="btn btn-outline-secondary">⬅️ Danh sách cơm</a>
+                    <a href="#admin-stats" class="btn btn-outline-secondary">⬅️ Thống kê</a>
                 </div>
             </div>
 
@@ -1853,18 +1779,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261217-9"></script>
-    <script src="js/firebase-config.js?v=20261217-9"></script>
-    <script src="js/timeSimulator.js?v=20261217-9"></script>
-    <script src="js/db.js?v=20261217-9"></script>
-    <script src="js/auth.js?v=20261217-9"></script>
-    <script src="js/notificationService.js?v=20261217-9"></script>
-    <script src="js/mealService.js?v=20261217-9"></script>
-    <script src="js/adminService.js?v=20261217-9"></script>
-    <script src="js/memberService.js?v=20261217-9"></script>
-    <script src="js/chatService.js?v=20261217-9"></script>
-    <script src="js/scheduler.js?v=20261217-9"></script>
-    <script src="js/app.js?v=20261217-9"></script>
+    <script src="js/config.js?v=20261217-10"></script>
+    <script src="js/firebase-config.js?v=20261217-10"></script>
+    <script src="js/timeSimulator.js?v=20261217-10"></script>
+    <script src="js/db.js?v=20261217-10"></script>
+    <script src="js/auth.js?v=20261217-10"></script>
+    <script src="js/notificationService.js?v=20261217-10"></script>
+    <script src="js/mealService.js?v=20261217-10"></script>
+    <script src="js/adminService.js?v=20261217-10"></script>
+    <script src="js/memberService.js?v=20261217-10"></script>
+    <script src="js/chatService.js?v=20261217-10"></script>
+    <script src="js/scheduler.js?v=20261217-10"></script>
+    <script src="js/app.js?v=20261217-10"></script>
 </body>
 
 </html>

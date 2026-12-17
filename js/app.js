@@ -150,7 +150,7 @@ const App = {
                     );
                 }
                 this.renderNavbar();
-                if (this.currentView === "admin-meals") {
+                if (this.currentView === "admin-stats") {
                     this.renderAdminMealsSkipAlert();
                 }
                 if (this.currentView === "skip-reports" || this.currentView === "admin-stats" || this.currentView === "member-stats") {
@@ -294,8 +294,8 @@ const App = {
         }
 
         if (AuthService.isAdmin()) {
-            if (!hash || hash === "login") {
-                this.showView("admin-meals");
+            if (!hash || hash === "login" || hash === "admin-meals") {
+                this.showView("admin-stats");
                 return;
             }
             if (hash === "admin-accounts") {
@@ -311,6 +311,9 @@ const App = {
     showView(viewName) {
         if (viewName === "admin-accounts") {
             viewName = "admin-members";
+        }
+        if (viewName === "admin-meals") {
+            viewName = "admin-stats";
         }
         this.currentView = viewName;
 
@@ -364,9 +367,6 @@ const App = {
                 }
                 this.renderMemberStats(this.activeMemberStatsDate);
                 break;
-            case "admin-meals":
-                this.renderAdminMeals(this.activeAdminDate);
-                break;
             case "admin-reminders":
                 this.renderAdminReminders(this.activeAdminReminderDate, this.activeAdminReminderMealType);
                 break;
@@ -407,7 +407,7 @@ const App = {
         if (publicLoginBtn) {
             if (currentUser) {
                 publicLoginBtn.innerHTML = "⬅️ Bảng Điều Khiển";
-                publicLoginBtn.href = AuthService.isAdmin() ? "#admin-meals" : "#meal-register";
+                publicLoginBtn.href = AuthService.isAdmin() ? "#admin-stats" : "#meal-register";
             } else {
                 publicLoginBtn.innerHTML = "🔑 Đăng Nhập";
                 publicLoginBtn.href = "#login";
@@ -480,8 +480,8 @@ const App = {
         } else if (AuthService.isAdmin()) {
             navLinksHtml = `
                 <li class="nav-item">
-                    <a class="nav-link ${this.currentView === "admin-meals" ? "active" : ""}" href="#admin-meals">
-                        📋 Danh sách cơm
+                    <a class="nav-link ${this.currentView === "admin-stats" ? "active" : ""}" href="#admin-stats">
+                        📊 Thống kê
                     </a>
                 </li>
                 <li class="nav-item">
@@ -497,11 +497,6 @@ const App = {
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "admin-history" ? "active" : ""}" href="#admin-history">
                         🕒 Lịch sử thay đổi
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link ${this.currentView === "admin-stats" ? "active" : ""}" href="#admin-stats">
-                        📊 Thống kê
                     </a>
                 </li>
                 <li class="nav-item">
@@ -583,7 +578,7 @@ const App = {
                 if (result.success) {
                     App.showToast(`Chào mừng ${result.user.fullName || result.user.userName}!`, "success");
                     if (normalizeMemberRole(result.user.role) === CONFIG.ROLES.ADMIN) {
-                        window.location.hash = "#admin-meals";
+                        window.location.hash = "#admin-stats";
                     } else {
                         window.location.hash = "#meal-register";
                     }
@@ -1464,66 +1459,8 @@ renderMealHistory() {
 },
 
 // ==========================================
-// 5. MÀN HÌNH QUẢN LÝ ĐĂNG KÝ CƠM (ADMIN)
+// 5. XỬ LÝ XÁC NHẬN ĂN SAU CHO ADMIN
 // ==========================================
-renderAdminMeals(dateStr) {
-    this.updateCloudMeasureButtonsState();
-    this.renderAdminMealsSkipAlert();
-    if (typeof DB !== "undefined" && DB.isCloudReady && !DB._cloudMeasureLockSynced && typeof DB.syncCloudMeasureLockFromCloud === "function") {
-        DB.syncCloudMeasureLockFromCloud().then(() => this.updateCloudMeasureButtonsState());
-    }
-    this.activeAdminDate = dateStr || TimeSimulator.getTodayString();
-    document.getElementById("adminMealDate").value = this.activeAdminDate;
-
-    if (typeof DB !== "undefined" && DB.isCloudReady) {
-        DB.ensureDateRegistrationsLoaded(this.activeAdminDate);
-    }
-
-    const registrations = AdminService.getRegistrationsByDate(this.activeAdminDate);
-    const tbody = document.getElementById("adminMealTableBody");
-
-    if (registrations.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="text-muted py-4">Chưa có đăng ký nào trong ngày ${this.activeAdminDate}.</td></tr>`;
-        return;
-    }
-
-    tbody.innerHTML = registrations.map((r, index) => `
-            <tr>
-                <td>${index + 1}</td>
-                <td class="text-start fw-bold">${this.escapeHtml(r.memberName)}</td>
-                <td><span class="badge ${r.roleInfo.badgeClass}">${r.roleInfo.icon} ${this.escapeHtml(r.roleInfo.label)}</span></td>
-                <td><span class="badge ${r.mealInfo.badgeClass}">${r.mealInfo.name}</span></td>
-                <td>
-                    <span class="badge ${r.statusInfo.badgeClass}">${r.statusInfo.name}</span>
-                    ${Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
-                        ? `<span class="badge ${r.afterMealConfirmed ? "bg-success" : "bg-danger"} ms-1">${r.afterMealConfirmed ? "✅ Đã ăn" : "⏳ Chưa ăn"}</span>
-                           ${AuthService.isAdmin() ? `
-                                <div class="mt-1">
-                                    <button type="button"
-                                        class="btn btn-sm ${r.afterMealConfirmed ? "btn-outline-secondary" : "btn-outline-success"} py-0 px-2"
-                                        style="font-size: 0.75rem;"
-                                        onclick="App.handleAdminConfirmAfterMeal(${r.memberId}, '${r.mealDate}', ${r.mealType}, ${!r.afterMealConfirmed})">
-                                        ${r.afterMealConfirmed ? "⏳ Đổi Chưa ăn" : "✅ Đánh Đã ăn"}
-                                    </button>
-                                </div>
-                           ` : ""}`
-                        : ""}
-                    ${this.buildSkipReportInlineControl(r.memberId, r.mealDate, r.mealType, r.status, r.isSkippedMeal)}
-                </td>
-                <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || `Mặc định (${getDefaultMealStatus(r.mealDate, r.mealType, r.memberRole).name})`}</td>
-                <td class="small text-start">${[
-                    r.lateReason ? this.escapeHtml(r.lateReason) : "",
-                    r.skipReportNote ? `<span class="text-danger fw-bold">🚫 ${this.escapeHtml(r.skipReportNote)}</span>` : ""
-                ].filter(Boolean).join("<br>") || "-"}</td>
-            </tr>
-        `).join("");
-},
-
-handleAdminDateChange(newDate) {
-    this.activeAdminDate = newDate;
-    this.renderAdminMeals(newDate);
-},
-
 async handleAdminConfirmAfterMeal(memberId, dateStr, mealType, hasEaten) {
     if (!AuthService.isAdmin()) {
         this.showToast("Chỉ tài khoản Admin mới có quyền xác nhận ăn sau hộ thành viên!", "danger");
@@ -1539,9 +1476,7 @@ async handleAdminConfirmAfterMeal(memberId, dateStr, mealType, hasEaten) {
         return;
     }
 
-    if (this.currentView === "admin-meals") {
-        this.renderAdminMeals(this.activeAdminDate || dateStr);
-    } else if (this.currentView === "admin-stats") {
+    if (this.currentView === "admin-stats") {
         this.renderAdminStats(this.activeAdminDate || dateStr);
     } else if (this.currentView === "admin-reminders") {
         this.renderAdminReminders(this.activeAdminReminderDate || dateStr, this.activeAdminReminderMealType);
@@ -1601,7 +1536,7 @@ submitAdminOverride() {
     if (result.success) {
         this.showToast(result.message, "success");
         this.activeAdminDate = dateStr;
-        window.location.hash = "#admin-meals";
+        window.location.hash = "#admin-stats";
     } else {
         this.showToast(result.message, "danger");
     }
@@ -1972,6 +1907,7 @@ renderFullStatsDashboard({ targetDate, dateInputId, priestTbodyId, priestBadgeId
 },
 
 renderAdminStats(dateStr) {
+    this.renderAdminMealsSkipAlert();
     const targetDate = dateStr || this.activeAdminDate || TimeSimulator.getTodayString();
     this.activeAdminDate = targetDate;
     this.renderFullStatsDashboard({
@@ -3282,7 +3218,7 @@ updateLiveCountdowns() {
     }
 
     const nowMs = now instanceof Date ? now.getTime() : Date.now();
-    if (this.currentView === "admin-meals" || this.currentView === "admin-history") {
+    if (this.currentView === "admin-history") {
         if (!this._lastCloudMeasureBtnTickAt || (nowMs - this._lastCloudMeasureBtnTickAt) >= 30000) {
             this._lastCloudMeasureBtnTickAt = nowMs;
             this.updateCloudMeasureButtonsState();
@@ -3950,7 +3886,7 @@ showToast(message, type = "success") {
 // 10. TRANG TRÒ CHUYỆN NỘI BỘ (3 NHÓM CÓ ADMIN)
 // ==========================================
 goBackFromChat() {
-    window.location.hash = AuthService.isAdmin() ? "#admin-meals" : "#meal-register";
+    window.location.hash = AuthService.isAdmin() ? "#admin-stats" : "#meal-register";
 },
 
 renderChatView() {
@@ -4552,7 +4488,7 @@ renderSkipReportsView(dateStr) {
             : "Đánh dấu thành viên đã đăng ký <strong>Ăn đúng giờ</strong> hoặc <strong>Ăn sau</strong> nhưng thực tế bỏ cơm. Báo cáo sẽ được gửi về cho tài khoản <strong>Admin duyệt</strong>.";
     }
     if (backBtn) {
-        backBtn.href = isAdmin ? "#admin-meals" : "#meal-register";
+        backBtn.href = isAdmin ? "#admin-stats" : "#meal-register";
     }
     if (adminQueueCard && adminQueueCard.classList) {
         adminQueueCard.classList.toggle("d-none", !isAdmin);
