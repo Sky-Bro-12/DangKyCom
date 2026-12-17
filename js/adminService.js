@@ -63,39 +63,11 @@ const AdminService = {
         return results;
     },
 
-    // Kiểm tra điều kiện cho phép đăng ký thay (Chỉ khi đã quá hạn)
+    // Kiểm tra điều kiện cho phép đăng ký thay (Admin được phép thực hiện trước và sau khi quá hạn khóa đăng ký)
     canOverride(dateStr, mealTypeId) {
-        const mealInfo = getMealTypeInfo(mealTypeId);
-        const now = TimeSimulator.now();
-
-        const selectedDate = new Date(dateStr + "T00:00:00");
-        const todayStr = TimeSimulator.getTodayString();
-        const todayDate = new Date(todayStr + "T00:00:00");
-
-        // Ngày trong quá khứ -> Đã qua hạn chắc chắn
-        if (selectedDate < todayDate) {
-            return { allowed: true };
+        if (!dateStr || Number.isNaN(new Date(dateStr + "T00:00:00").getTime())) {
+            return { allowed: false, message: "Ngày đăng ký thay không hợp lệ!" };
         }
-
-        // Ngày trong tương lai -> Chưa tới hạn chốt, không cho đăng ký thay
-        if (selectedDate > todayDate) {
-            return {
-                allowed: false,
-                message: `Chưa đến thời hạn đăng ký thay bữa ${mealInfo.name}. Vui lòng thực hiện sau ${mealInfo.deadline}.`
-            };
-        }
-
-        // Ngày hôm nay: Kiểm tra thời điểm hiện tại đã vượt qua deadline chưa
-        const deadlineDate = new Date(todayDate);
-        deadlineDate.setHours(mealInfo.deadlineHour, mealInfo.deadlineMinute, 0, 0);
-
-        if (now < deadlineDate) {
-            return {
-                allowed: false,
-                message: `Chưa đến thời hạn đăng ký thay. Bữa ${mealInfo.name} sẽ mở đăng ký thay sau ${mealInfo.deadline}.`
-            };
-        }
-
         return { allowed: true };
     },
 
