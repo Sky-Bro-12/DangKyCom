@@ -4619,7 +4619,7 @@ renderSkipReportsView(dateStr) {
     }
     if (historyTitleEl) {
         historyTitleEl.textContent = isAdmin
-            ? "📜 LỊCH SỬ & TRA CỨU BỎ CƠM THEO THÀNH VIÊN"
+            ? "📜 LỊCH SỬ & TRA CỨU BỎ CƠM"
             : "📜 LỊCH SỬ BÁO BỎ CƠM ĐÃ GỬI";
     }
 
