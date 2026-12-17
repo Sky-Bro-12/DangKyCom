@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261217-7">
+    <link rel="stylesheet" href="css/style.css?v=20261217-8">
 </head>
 
 <body>
@@ -56,11 +56,12 @@
                     <!-- Render động bởi app.js -->
                 </div>
 
-                <!-- Nút chuyển nhanh đến Trang QR chung (Thống kê công khai) -->
-                <a href="#public-stats" class="btn btn-warning btn-sm fw-bold ms-lg-2 mt-2 mt-lg-0 text-dark"
-                    title="Chuyển đến trang thống kê công khai (Trang QR chung)">
-                    📱 Trang QR chung
-                </a>
+                <!-- Nút Mã QR Thống Kê Công Khai Vĩnh Viễn -->
+                <button class="btn btn-warning btn-sm fw-bold ms-lg-2 mt-2 mt-lg-0 text-dark"
+                    onclick="App.showQrModal()"
+                    title="Mã QR vĩnh viễn quét xem thống kê suất ăn (Không cần đăng nhập)">
+                    📱 Mã QR Thống Kê
+                </button>
             </div>
         </div>
     </nav>
@@ -532,9 +533,9 @@
                     <a href="#admin-history" class="btn btn-info text-white me-2">
                         🕒 Lịch sử thay đổi
                     </a>
-                    <button class="btn btn-warning text-dark fw-bold me-2" onclick="App.showQrModal()">
-                        📱 Mã QR Thống kê
-                    </button>
+                    <a href="#public-stats" class="btn btn-warning text-dark fw-bold me-2" title="Chuyển đến trang QR chung (Thống kê công khai)">
+                        📱 Trang QR chung
+                    </a>
                     <a href="#admin-stats" class="btn btn-success">
                         📊 Thống kê suất ăn
                     </a>
@@ -1846,18 +1847,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261217-7"></script>
-    <script src="js/firebase-config.js?v=20261217-7"></script>
-    <script src="js/timeSimulator.js?v=20261217-7"></script>
-    <script src="js/db.js?v=20261217-7"></script>
-    <script src="js/auth.js?v=20261217-7"></script>
-    <script src="js/notificationService.js?v=20261217-7"></script>
-    <script src="js/mealService.js?v=20261217-7"></script>
-    <script src="js/adminService.js?v=20261217-7"></script>
-    <script src="js/memberService.js?v=20261217-7"></script>
-    <script src="js/chatService.js?v=20261217-7"></script>
-    <script src="js/scheduler.js?v=20261217-7"></script>
-    <script src="js/app.js?v=20261217-7"></script>
+    <script src="js/config.js?v=20261217-8"></script>
+    <script src="js/firebase-config.js?v=20261217-8"></script>
+    <script src="js/timeSimulator.js?v=20261217-8"></script>
+    <script src="js/db.js?v=20261217-8"></script>
+    <script src="js/auth.js?v=20261217-8"></script>
+    <script src="js/notificationService.js?v=20261217-8"></script>
+    <script src="js/mealService.js?v=20261217-8"></script>
+    <script src="js/adminService.js?v=20261217-8"></script>
+    <script src="js/memberService.js?v=20261217-8"></script>
+    <script src="js/chatService.js?v=20261217-8"></script>
+    <script src="js/scheduler.js?v=20261217-8"></script>
+    <script src="js/app.js?v=20261217-8"></script>
 </body>
 
 </html>
