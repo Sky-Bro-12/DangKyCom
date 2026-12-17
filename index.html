@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261217-2">
+    <link rel="stylesheet" href="css/style.css?v=20261217-3">
 </head>
 
 <body>
@@ -1338,11 +1338,50 @@
                 </div>
             </div>
 
-            <!-- LỊCH SỬ BÁO BỎ CƠM -->
-            <div class="card shadow-sm">
+            <!-- LỊCH SỬ & TRA CỨU BỎ CƠM THEO THÀNH VIÊN -->
+            <div class="card shadow-sm" id="skipReportsHistoryCard">
                 <div class="card-header bg-secondary text-white fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <span id="skipReportsHistoryTitle">📜 LỊCH SỬ BÁO BỎ CƠM ĐÃ GỬI</span>
+                    <span id="skipReportsHistoryTitle">📜 LỊCH SỬ &amp; TRA CỨU BỎ CƠM THEO THÀNH VIÊN</span>
                     <span class="badge bg-light text-dark" id="skipReportsHistoryCountBadge">0 báo cáo</span>
+                </div>
+                <div class="card-body border-bottom bg-light">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold small mb-1">Tìm tên / biệt danh thành viên:</label>
+                            <input type="text" id="skipHistoryMemberSearchInput" class="form-control form-control-sm"
+                                placeholder="🔍 Nhập tên thành viên cần tra..."
+                                onkeydown="if(event.key==='Enter'){event.preventDefault(); App.handleSearchSkipHistory();}"
+                                oninput="App.handleSkipHistorySearchInputChange()">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold small mb-1">Hoặc chọn nhanh thành viên:</label>
+                            <select id="skipHistoryMemberSelect" class="form-select form-select-sm"
+                                onchange="App.handleSkipHistoryMemberSelectChange(this.value)">
+                                <option value="">-- Tất cả thành viên --</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-bold small mb-1">Kết quả duyệt:</label>
+                            <select id="skipHistoryStatusFilter" class="form-select form-select-sm"
+                                onchange="App.renderSkipReportsHistoryTable()">
+                                <option value="all">-- Tất cả --</option>
+                                <option value="approved">🚫 Đã duyệt bỏ cơm</option>
+                                <option value="pending">⏳ Chờ duyệt</option>
+                                <option value="rejected">❌ Đã từ chối</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3 d-flex gap-2">
+                            <button type="button" id="skipHistorySearchBtn" class="btn btn-primary btn-sm fw-bold flex-fill"
+                                onclick="App.handleSearchSkipHistory()">
+                                🔍 Tìm kiếm
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm"
+                                onclick="App.clearSkipHistorySearch()">
+                                ✖️ Tất cả
+                            </button>
+                        </div>
+                    </div>
+                    <div id="skipMemberHistorySummary" class="mt-3 d-none"></div>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive" style="max-height: 360px; overflow-y: auto;">
@@ -1873,18 +1912,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261217-2"></script>
-    <script src="js/firebase-config.js?v=20261217-2"></script>
-    <script src="js/timeSimulator.js?v=20261217-2"></script>
-    <script src="js/db.js?v=20261217-2"></script>
-    <script src="js/auth.js?v=20261217-2"></script>
-    <script src="js/notificationService.js?v=20261217-2"></script>
-    <script src="js/mealService.js?v=20261217-2"></script>
-    <script src="js/adminService.js?v=20261217-2"></script>
-    <script src="js/memberService.js?v=20261217-2"></script>
-    <script src="js/chatService.js?v=20261217-2"></script>
-    <script src="js/scheduler.js?v=20261217-2"></script>
-    <script src="js/app.js?v=20261217-2"></script>
+    <script src="js/config.js?v=20261217-3"></script>
+    <script src="js/firebase-config.js?v=20261217-3"></script>
+    <script src="js/timeSimulator.js?v=20261217-3"></script>
+    <script src="js/db.js?v=20261217-3"></script>
+    <script src="js/auth.js?v=20261217-3"></script>
+    <script src="js/notificationService.js?v=20261217-3"></script>
+    <script src="js/mealService.js?v=20261217-3"></script>
+    <script src="js/adminService.js?v=20261217-3"></script>
+    <script src="js/memberService.js?v=20261217-3"></script>
+    <script src="js/chatService.js?v=20261217-3"></script>
+    <script src="js/scheduler.js?v=20261217-3"></script>
+    <script src="js/app.js?v=20261217-3"></script>
 </body>
 
 </html>

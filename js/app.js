@@ -2441,6 +2441,7 @@ renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, stat
         return;
     }
 
+    const isAdmin = AuthService.isAdmin();
     tbody.innerHTML = items.map((item, idx) => {
         let statusBadge = "";
         if (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id) {
@@ -2499,7 +2500,10 @@ renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, stat
         return `
             <tr>
                 <td>${idx + 1}</td>
-                <td class="text-start fw-bold text-dark">${this.escapeHtml(item.memberName)}</td>
+                <td class="text-start fw-bold text-dark">
+                    ${this.escapeHtml(item.memberName)}
+                    ${isAdmin ? `<button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none fw-normal d-print-none" onclick="App.lookupMemberSkipHistory(${Number(item.memberId)})" title="Tra lịch sử bỏ cơm của thành viên này">📜</button>` : ""}
+                </td>
                 <td><span class="badge ${item.roleInfo.badgeClass}">${item.roleInfo.icon} ${this.escapeHtml(item.roleInfo.label)}</span></td>
                 <td><span class="badge bg-light text-dark border">${mealIcon} ${item.mealName}</span></td>
                 <td>${statusBadge}</td>
@@ -4615,15 +4619,105 @@ renderSkipReportsView(dateStr) {
     }
     if (historyTitleEl) {
         historyTitleEl.textContent = isAdmin
-            ? "📜 LỊCH SỬ BÁO BỎ CƠM TOÀN CỘNG ĐOÀN"
-            : "📜 BÁO CÁO BỎ CƠM BẠN ĐÃ GỬI";
+            ? "📜 LỊCH SỬ & TRA CỨU BỎ CƠM THEO THÀNH VIÊN"
+            : "📜 LỊCH SỬ BÁO BỎ CƠM ĐÃ GỬI";
     }
 
+    this.populateSkipHistoryMemberSelect();
     if (isAdmin) {
         this.renderSkipPendingAdminTable();
     }
     this.renderSkipCandidatesTable();
     this.renderSkipReportsHistoryTable();
+},
+
+populateSkipHistoryMemberSelect() {
+    const selectEl = document.getElementById("skipHistoryMemberSelect");
+    if (!selectEl) return;
+    const prevVal = selectEl.value;
+    const members = (typeof MemberService !== "undefined" && typeof MemberService.getAllMembers === "function")
+        ? MemberService.getAllMembers()
+        : DB.getMembers();
+
+    const optionsHtml = members.map(m => {
+        const nickPart = m.nickname ? ` (${m.nickname})` : "";
+        const lockPart = m.isActive === false ? " [Đã khóa]" : "";
+        return `<option value="${Number(m.id)}">${this.escapeHtml(m.fullName + nickPart)}${lockPart}</option>`;
+    }).join("");
+    selectEl.innerHTML = `<option value="">-- Tất cả thành viên --</option>${optionsHtml}`;
+    if (prevVal) {
+        selectEl.value = prevVal;
+    }
+},
+
+handleSkipHistorySearchInputChange() {
+    const selectEl = document.getElementById("skipHistoryMemberSelect");
+    if (selectEl && selectEl.value) {
+        selectEl.value = "";
+    }
+    this.renderSkipReportsHistoryTable();
+},
+
+handleSkipHistoryMemberSelectChange(memberId) {
+    const inputEl = document.getElementById("skipHistoryMemberSearchInput");
+    if (inputEl && memberId) {
+        inputEl.value = "";
+    }
+    if (memberId && typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureMemberSkipReportsLoaded === "function") {
+        DB.ensureMemberSkipReportsLoaded(Number(memberId));
+    }
+    this.renderSkipReportsHistoryTable();
+},
+
+handleSearchSkipHistory() {
+    const selectEl = document.getElementById("skipHistoryMemberSelect");
+    const inputEl = document.getElementById("skipHistoryMemberSearchInput");
+    const selectedId = selectEl ? selectEl.value : "";
+    const query = (inputEl ? inputEl.value : "").trim().toLowerCase();
+
+    if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureMemberSkipReportsLoaded === "function") {
+        if (selectedId) {
+            DB.ensureMemberSkipReportsLoaded(Number(selectedId));
+        } else if (query) {
+            const matches = DB.getMembers().filter(m =>
+                String(m.fullName || "").toLowerCase().includes(query) ||
+                String(m.nickname || "").toLowerCase().includes(query)
+            );
+            matches.slice(0, 5).forEach(m => DB.ensureMemberSkipReportsLoaded(Number(m.id)));
+        }
+    }
+    this.renderSkipReportsHistoryTable();
+},
+
+clearSkipHistorySearch() {
+    const inputEl = document.getElementById("skipHistoryMemberSearchInput");
+    const selectEl = document.getElementById("skipHistoryMemberSelect");
+    const statusEl = document.getElementById("skipHistoryStatusFilter");
+    if (inputEl) inputEl.value = "";
+    if (selectEl) selectEl.value = "";
+    if (statusEl) statusEl.value = "all";
+    this.renderSkipReportsHistoryTable();
+},
+
+lookupMemberSkipHistory(memberId) {
+    if (this.currentView !== "skip-reports") {
+        if (typeof window !== "undefined" && window.location) {
+            window.location.hash = "#skip-reports";
+        }
+        this.showView("skip-reports");
+    }
+    const selectEl = document.getElementById("skipHistoryMemberSelect");
+    const inputEl = document.getElementById("skipHistoryMemberSearchInput");
+    if (inputEl) inputEl.value = "";
+    if (selectEl) selectEl.value = String(Number(memberId));
+    if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureMemberSkipReportsLoaded === "function") {
+        DB.ensureMemberSkipReportsLoaded(Number(memberId));
+    }
+    this.renderSkipReportsHistoryTable();
+    const card = document.getElementById("skipReportsHistoryCard");
+    if (card && typeof card.scrollIntoView === "function") {
+        card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
 },
 
 handleSkipReportDateChange(newDate) {
@@ -4668,6 +4762,11 @@ renderSkipPendingAdminTable() {
                 <td class="text-start">
                     <div class="fw-bold text-dark">${this.escapeHtml(r.memberName)}</div>
                     <span class="badge ${memberRoleInfo.badgeClass}" style="font-size: 0.7rem;">${memberRoleInfo.icon} ${this.escapeHtml(memberRoleInfo.label)}</span>
+                    <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none"
+                        onclick="App.lookupMemberSkipHistory(${Number(r.memberId)})"
+                        title="Tra lịch sử bỏ cơm của thành viên này">
+                        📜 Tra lịch sử
+                    </button>
                 </td>
                 <td><span class="badge ${statusInfo.badgeClass}">${statusInfo.name}</span></td>
                 <td class="text-start">
@@ -4767,7 +4866,10 @@ renderSkipCandidatesTable() {
         return `
             <tr>
                 <td>${idx + 1}</td>
-                <td class="text-start fw-bold text-dark">${this.escapeHtml(item.memberName)}</td>
+                <td class="text-start fw-bold text-dark">
+                    ${this.escapeHtml(item.memberName)}
+                    ${isAdmin ? `<button type="button" class="btn btn-link btn-sm p-0 ms-1 text-decoration-none fw-normal" onclick="App.lookupMemberSkipHistory(${Number(item.memberId)})" title="Tra lịch sử bỏ cơm của thành viên này">📜</button>` : ""}
+                </td>
                 <td><span class="badge ${item.roleInfo.badgeClass}">${item.roleInfo.icon} ${this.escapeHtml(item.roleInfo.label)}</span></td>
                 <td><span class="badge bg-light text-dark border">${mealIcon} ${item.mealInfo.name}</span></td>
                 <td>${statusHtml}</td>
@@ -4781,16 +4883,66 @@ renderSkipCandidatesTable() {
 renderSkipReportsHistoryTable() {
     const tbody = document.getElementById("skipReportsHistoryTableBody");
     const countBadge = document.getElementById("skipReportsHistoryCountBadge");
+    const summaryEl = document.getElementById("skipMemberHistorySummary");
     if (!tbody) return;
 
-    const currentUser = AuthService.getCurrentUser();
     const isAdmin = AuthService.isAdmin();
     const myMember = (!isAdmin && typeof AuthService.getCurrentMember === "function") ? AuthService.getCurrentMember() : null;
-    const myKey = isAdmin ? "admin" : (myMember ? `member_${Number(myMember.id)}` : "");
+    const myKey = isAdmin ? "" : (myMember ? `member_${Number(myMember.id)}` : "");
 
-    let reports = MealService.getSkipReports();
-    if (!isAdmin && myKey) {
-        reports = reports.filter(r => r && r.reporterKey === myKey);
+    const selectedMemberId = document.getElementById("skipHistoryMemberSelect")?.value || "";
+    const searchQuery = (document.getElementById("skipHistoryMemberSearchInput")?.value || "").trim();
+    const statusFilter = document.getElementById("skipHistoryStatusFilter")?.value || "all";
+
+    const summary = MealService.getMemberSkipHistorySummary({
+        memberId: selectedMemberId || null,
+        searchQuery,
+        statusFilter,
+        reporterKeyOnly: myKey
+    });
+    const reports = summary.items;
+
+    if (summaryEl) {
+        if (selectedMemberId || searchQuery) {
+            const members = DB.getMembers();
+            const targetMember = selectedMemberId
+                ? members.find(m => Number(m.id) === Number(selectedMemberId))
+                : (() => {
+                    const q = searchQuery.toLowerCase();
+                    const matched = members.filter(m =>
+                        String(m.fullName || "").toLowerCase().includes(q) ||
+                        String(m.nickname || "").toLowerCase().includes(q)
+                    );
+                    return matched.length === 1 ? matched[0] : null;
+                })();
+
+            let headerLine = "";
+            if (targetMember) {
+                const rInfo = getRoleInfo(targetMember.role);
+                const nickPart = targetMember.nickname ? ` (${this.escapeHtml(targetMember.nickname)})` : "";
+                headerLine = `🔍 Lịch sử bỏ cơm của <strong>${this.escapeHtml(targetMember.fullName)}${nickPart}</strong> <span class="badge ${rInfo.badgeClass} ms-1">${rInfo.icon} ${this.escapeHtml(rInfo.label)}</span>`;
+            } else {
+                headerLine = `🔍 Kết quả tìm kiếm thành viên theo từ khóa <strong>"${this.escapeHtml(searchQuery)}"</strong>`;
+            }
+
+            if (summaryEl.classList) summaryEl.classList.remove("d-none");
+            summaryEl.innerHTML = `
+                <div class="alert alert-light border border-primary shadow-sm mb-0 py-2 px-3">
+                    <div class="mb-2">${headerLine}</div>
+                    <div class="d-flex flex-wrap gap-2 small">
+                        <span class="badge bg-danger fs-6">🚫 Đã duyệt bỏ cơm: ${summary.totalApproved} lần</span>
+                        <span class="badge bg-success bg-opacity-75">Ăn đúng giờ bỏ: ${summary.onTimeSkipped}</span>
+                        <span class="badge bg-warning text-dark">Ăn sau bỏ: ${summary.afterMealSkipped}</span>
+                        <span class="badge bg-light text-dark border">⏳ Chờ duyệt: ${summary.totalPending}</span>
+                        <span class="badge bg-light text-muted border">❌ Từ chối: ${summary.totalRejected}</span>
+                        <span class="badge bg-secondary">Tổng báo cáo: ${summary.totalAll}</span>
+                    </div>
+                </div>
+            `;
+        } else {
+            if (summaryEl.classList) summaryEl.classList.add("d-none");
+            summaryEl.innerHTML = "";
+        }
     }
 
     if (countBadge) countBadge.textContent = `${reports.length} báo cáo`;
@@ -4799,7 +4951,7 @@ renderSkipReportsHistoryTable() {
         tbody.innerHTML = `
             <tr>
                 <td colspan="7" class="text-center text-muted py-4">
-                    Chưa có báo cáo bỏ cơm nào.
+                    ${(selectedMemberId || searchQuery) ? "Thành viên này chưa có lịch sử báo bỏ cơm nào." : "Chưa có báo cáo bỏ cơm nào."}
                 </td>
             </tr>
         `;
@@ -4823,7 +4975,13 @@ renderSkipReportsHistoryTable() {
                     <div class="fw-bold">${this.formatViDateDisplay(r.mealDate)}</div>
                     <span class="badge ${mealInfo.badgeClass}">${mealInfo.name}</span>
                 </td>
-                <td class="text-start fw-bold text-dark">${this.escapeHtml(r.memberName)}</td>
+                <td class="text-start fw-bold text-dark">
+                    <button type="button" class="btn btn-link p-0 text-start fw-bold text-dark text-decoration-none"
+                        onclick="App.lookupMemberSkipHistory(${Number(r.memberId)})"
+                        title="Xem toàn bộ lịch sử bỏ cơm của thành viên này">
+                        ${this.escapeHtml(r.memberName)}
+                    </button>
+                </td>
                 <td><span class="badge ${origStatusInfo.badgeClass}">${origStatusInfo.name}</span></td>
                 <td class="text-start small">
                     <div class="fw-semibold">${this.escapeHtml(r.reporterName)}</div>

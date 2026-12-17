@@ -29,6 +29,7 @@ const DB = {
     loadedPastDates: new Set(),
     loadedHistoryDates: new Set(),
     loadedMemberHistoryIds: new Set(),
+    loadedMemberSkipIds: new Set(),
     isUsersSyncActive: false,
     isAdminMembersSyncActive: false,
     isMembersFallbackActive: false,
@@ -886,6 +887,34 @@ const DB = {
         this.skipReportsUnsub = null;
         this.skipReportsKnownPendingIds.clear();
         this.skipReportsSyncInitialized = false;
+    },
+
+    async ensureMemberSkipReportsLoaded(memberId) {
+        const numId = Number(memberId);
+        if (!this.firestore || !this.isCloudReady || !numId || this.loadedMemberSkipIds.has(numId)) return;
+        this.loadedMemberSkipIds.add(numId);
+
+        try {
+            const snap = await this.firestore.collection("skip_reports").where("memberId", "==", numId).get();
+            const docs = [];
+            if (snap && typeof snap.forEach === "function") {
+                snap.forEach(doc => {
+                    const data = doc.data();
+                    if (data) docs.push({ ...data, id: data.id || doc.id });
+                });
+            }
+            if (docs.length > 0) {
+                const map = new Map();
+                this.getSkipReports().forEach(r => { if (r && r.id) map.set(String(r.id), r); });
+                docs.forEach(r => { if (r && r.id) map.set(String(r.id), r); });
+                this.saveSkipReportsLocal(Array.from(map.values()));
+                if (typeof window !== "undefined") {
+                    window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "skip_reports" } }));
+                }
+            }
+        } catch (e) {
+            this.loadedMemberSkipIds.delete(numId);
+        }
     },
 
     async saveSkipReportToCloud(reportObj) {

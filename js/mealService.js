@@ -846,5 +846,47 @@ const MealService = {
             report: reportObj,
             message: `✅ Đã gửi báo cáo bỏ cơm cho ${targetMember.fullName} về tài khoản Admin duyệt!`
         };
+    },
+
+    getMemberSkipHistorySummary({ memberId = null, searchQuery = "", statusFilter = "all", reporterKeyOnly = "" } = {}) {
+        const allMembers = DB.getMembers();
+        const membersById = new Map(allMembers.map(m => [Number(m.id), m]));
+        const q = String(searchQuery || "").trim().toLowerCase();
+
+        let list = this.getSkipReports();
+        if (reporterKeyOnly) {
+            list = list.filter(r => r && r.reporterKey === reporterKeyOnly);
+        }
+        if (memberId !== null && memberId !== "" && !Number.isNaN(Number(memberId))) {
+            const targetId = Number(memberId);
+            list = list.filter(r => r && Number(r.memberId) === targetId);
+        } else if (q) {
+            list = list.filter(r => {
+                if (!r) return false;
+                const mem = membersById.get(Number(r.memberId));
+                const nick = mem && mem.nickname ? String(mem.nickname).toLowerCase() : "";
+                return String(r.memberName || "").toLowerCase().includes(q) || nick.includes(q);
+            });
+        }
+
+        const totalApproved = list.filter(r => r.status === "approved").length;
+        const totalPending = list.filter(r => r.status === "pending").length;
+        const totalRejected = list.filter(r => r.status === "rejected").length;
+        const onTimeSkipped = list.filter(r => r.status === "approved" && Number(r.reportedStatus) === CONFIG.MEAL_STATUS.ON_TIME.id).length;
+        const afterMealSkipped = list.filter(r => r.status === "approved" && Number(r.reportedStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id).length;
+
+        const filteredItems = (statusFilter && statusFilter !== "all")
+            ? list.filter(r => r && r.status === statusFilter)
+            : list;
+
+        return {
+            items: filteredItems,
+            totalAll: list.length,
+            totalApproved,
+            totalPending,
+            totalRejected,
+            onTimeSkipped,
+            afterMealSkipped
+        };
     }
 };
