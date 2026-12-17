@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261217-5">
+    <link rel="stylesheet" href="css/style.css?v=20261217-6">
 </head>
 
 <body>
@@ -1036,9 +1036,13 @@
 
         <!-- 8. MÀN HÌNH QUẢN LÝ THÀNH VIÊN -->
         <section id="view-admin-members" class="app-view d-none">
-                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
-                    <h2 class="fw-bold text-dark mb-2 mb-md-0">QUẢN LÝ THÀNH VIÊN</h2>
-                    <div>
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+                    <h2 class="fw-bold text-dark mb-2 mb-md-0">QUẢN LÝ THÀNH VIÊN &amp; TÀI KHOẢN</h2>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-warning text-dark fw-bold" onclick="App.handleBulkGenerateAccounts()"
+                            title="Tự động tạo tài khoản đăng nhập cho những thành viên chưa có">
+                            ⚡ Cấp Tài Khoản Hàng Loạt
+                        </button>
                         <button class="btn btn-outline-primary" onclick="App.showBulkMembersModal()">
                             📥 Nhập Danh Sách Hàng Loạt
                         </button>
@@ -1149,75 +1153,6 @@
                                     </tr>
                                 </thead>
                                 <tbody id="membersTableBody">
-                                    <!-- Render động bởi app.js -->
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-        </section>
-
-        <!-- 9. MÀN HÌNH CẤP TÀI KHOẢN -->
-        <section id="view-admin-accounts" class="app-view d-none">
-                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4">
-                    <h2 class="fw-bold text-dark mb-2 mb-md-0">CẤP TÀI KHOẢN ĐĂNG NHẬP</h2>
-                    <div>
-                        <button class="btn btn-warning text-dark fw-bold" onclick="App.handleBulkGenerateAccounts()">
-                            ⚡ Tự Động Cấp Tài Khoản Cho Tất Cả Thành Viên Chưa Có
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Form cấp tài khoản -->
-                <div class="card shadow-sm mb-4">
-                    <div class="card-body">
-                        <h5 class="card-title fw-bold mb-3">Tạo tài khoản cho thành viên</h5>
-                        <form onsubmit="event.preventDefault(); App.handleCreateAccount();">
-                            <div class="row">
-                                <div class="col-md-4 mb-3">
-                                    <label class="form-label fw-bold">Chọn thành viên chưa có tài khoản:</label>
-                                    <select id="accountMemberSelect" class="form-select" required>
-                                        <!-- Render động -->
-                                    </select>
-                                </div>
-                                <div class="col-md-4 mb-3">
-                                    <label class="form-label fw-bold">Tên tài khoản (Username):</label>
-                                    <input type="text" id="newAccountUsername" class="form-control"
-                                        placeholder="Ví dụ: JosAnh" required>
-                                </div>
-                                <div class="col-md-4 mb-3">
-                                    <label class="form-label fw-bold">Mật khẩu (>= 8 ký tự, có số, chữ thường):</label>
-                                    <input type="text" id="newAccountPassword" class="form-control"
-                                        placeholder="Ví dụ: Member@12345" required>
-                                </div>
-                            </div>
-                            <div class="text-end">
-                                <button type="submit" class="btn btn-primary fw-bold px-4">
-                                    🔑 Cấp tài khoản
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-
-                <!-- Bảng danh sách tài khoản đã cấp -->
-                <div class="card shadow-sm">
-                    <div class="card-header bg-dark text-white fw-bold">
-                        Danh sách tài khoản trong hệ thống
-                    </div>
-                    <div class="card-body p-0">
-                        <div class="table-responsive">
-                            <table class="table table-bordered table-hover text-center align-middle mb-0">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th style="width: 60px;">STT</th>
-                                        <th class="text-start">Thành viên</th>
-                                        <th>Tên tài khoản</th>
-                                        <th>Vai trò</th>
-                                        <th>Mật khẩu</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="accountsTableBody">
                                     <!-- Render động bởi app.js -->
                                 </tbody>
                             </table>
@@ -1912,18 +1847,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261217-5"></script>
-    <script src="js/firebase-config.js?v=20261217-5"></script>
-    <script src="js/timeSimulator.js?v=20261217-5"></script>
-    <script src="js/db.js?v=20261217-5"></script>
-    <script src="js/auth.js?v=20261217-5"></script>
-    <script src="js/notificationService.js?v=20261217-5"></script>
-    <script src="js/mealService.js?v=20261217-5"></script>
-    <script src="js/adminService.js?v=20261217-5"></script>
-    <script src="js/memberService.js?v=20261217-5"></script>
-    <script src="js/chatService.js?v=20261217-5"></script>
-    <script src="js/scheduler.js?v=20261217-5"></script>
-    <script src="js/app.js?v=20261217-5"></script>
+    <script src="js/config.js?v=20261217-6"></script>
+    <script src="js/firebase-config.js?v=20261217-6"></script>
+    <script src="js/timeSimulator.js?v=20261217-6"></script>
+    <script src="js/db.js?v=20261217-6"></script>
+    <script src="js/auth.js?v=20261217-6"></script>
+    <script src="js/notificationService.js?v=20261217-6"></script>
+    <script src="js/mealService.js?v=20261217-6"></script>
+    <script src="js/adminService.js?v=20261217-6"></script>
+    <script src="js/memberService.js?v=20261217-6"></script>
+    <script src="js/chatService.js?v=20261217-6"></script>
+    <script src="js/scheduler.js?v=20261217-6"></script>
+    <script src="js/app.js?v=20261217-6"></script>
 </body>
 
 </html>

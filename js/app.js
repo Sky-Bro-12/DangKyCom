@@ -298,6 +298,10 @@ const App = {
                 this.showView("admin-meals");
                 return;
             }
+            if (hash === "admin-accounts") {
+                this.showView("admin-members");
+                return;
+            }
         }
 
         // Định tuyến theo hash
@@ -305,6 +309,9 @@ const App = {
     },
 
     showView(viewName) {
+        if (viewName === "admin-accounts") {
+            viewName = "admin-members";
+        }
         this.currentView = viewName;
 
         // Dừng auto-refresh nếu rời khỏi public-stats
@@ -374,9 +381,6 @@ const App = {
                 break;
             case "admin-members":
                 this.renderAdminMembers();
-                break;
-            case "admin-accounts":
-                this.renderAdminAccounts();
                 break;
             case "chat":
                 this.renderChatView();
@@ -476,23 +480,13 @@ const App = {
         } else if (AuthService.isAdmin()) {
             navLinksHtml = `
                 <li class="nav-item">
-                    <a class="nav-link ${this.currentView === "admin-meals" ? "active" : ""}" href="#admin-meals">
+                    <a class="nav-link ${["admin-meals", "admin-override", "admin-history"].includes(this.currentView) ? "active" : ""}" href="#admin-meals">
                         📋 Danh sách cơm
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link ${this.currentView === "admin-reminders" ? "active" : ""}" href="#admin-reminders">
                         🔔 Nhắc nhở
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link ${this.currentView === "admin-override" ? "active" : ""}" href="#admin-override">
-                        ✏️ Đăng ký thay
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link ${this.currentView === "admin-history" ? "active" : ""}" href="#admin-history">
-                        🕒 Lịch sử thay đổi
                     </a>
                 </li>
                 <li class="nav-item">
@@ -506,18 +500,8 @@ const App = {
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link ${this.currentView === "public-stats" ? "active" : ""}" href="#public-stats" title="Trang thống kê công khai quét bằng mã QR">
-                        🌐 Trang QR công khai
-                    </a>
-                </li>
-                <li class="nav-item">
                     <a class="nav-link ${this.currentView === "admin-members" ? "active" : ""}" href="#admin-members">
                         👥 Thành viên
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link ${this.currentView === "admin-accounts" ? "active" : ""}" href="#admin-accounts">
-                        🔑 Cấp tài khoản
                     </a>
                 </li>
                 <li class="nav-item">
@@ -3158,7 +3142,7 @@ handleBulkGenerateAccounts() {
     const res = MemberService.generateAccountsBulk("Member@12345");
     if (res.success) {
         this.showToast(res.message, "success");
-        this.renderAdminAccounts();
+        this.renderAdminMembers();
     } else {
         this.showToast(res.message, "info");
     }
@@ -3553,9 +3537,6 @@ handleAddMember() {
         if (userInput) userInput.value = "";
         if (passInput) passInput.value = "Member@12345";
         this.renderAdminMembers();
-        if (this.currentView === "admin-accounts") {
-            this.renderAdminAccounts();
-        }
     } else {
         this.showToast(result.message, "danger");
     }
@@ -3622,9 +3603,6 @@ handleSaveEditMember() {
             if (modal) modal.hide();
         }
         this.renderAdminMembers();
-        if (this.currentView === "admin-accounts") {
-            this.renderAdminAccounts();
-        }
     } else {
         this.showToast(res.message, "danger");
     }
@@ -3791,72 +3769,16 @@ executePermanentDeleteMember() {
     if (res.success) {
         this.showToast(res.message, "success");
         this.renderAdminMembers();
-        // Cập nhật lại các màn hình khác liên quan nếu cần
-        if (this.currentView === "admin-accounts") {
-            this.renderAdminAccounts();
-        }
     } else {
         this.showToast(res.message, "danger");
     }
 },
 
 // ==========================================
-// 10. MÀN HÌNH CẤP TÀI KHOẢN
+// 10. CẤP TÀI KHOẢN (ĐÃ GỘP VÀO QUẢN LÝ THÀNH VIÊN)
 // ==========================================
 renderAdminAccounts() {
-    if (typeof DB !== "undefined" && DB.isCloudReady && AuthService.isAdmin()) {
-        DB.ensureUsersSyncStarted();
-    }
-    const selectMember = document.getElementById("accountMemberSelect");
-    const availableMembers = MemberService.getMembersWithoutAccount();
-
-    if (availableMembers.length === 0) {
-        selectMember.innerHTML = `<option value="">-- Tất cả thành viên đã có tài khoản --</option>`;
-    } else {
-        selectMember.innerHTML = `
-                <option value="">-- Chọn thành viên cần cấp tài khoản --</option>
-                ${availableMembers.map(m => `<option value="${m.id}">[${m.roleInfo ? m.roleInfo.label : m.role}] ${m.fullName}</option>`).join("")}
-            `;
-    }
-
-    document.getElementById("newAccountUsername").value = "";
-    document.getElementById("newAccountPassword").value = "";
-
-    // Render danh sách tài khoản hiện tại
-    const users = DB.getUsers();
-    const members = DB.getMembers();
-    const tbody = document.getElementById("accountsTableBody");
-
-    tbody.innerHTML = users.map((u, index) => {
-        const linkedMember = u.memberId ? members.find(m => Number(m.id) === Number(u.memberId)) : null;
-        const effectiveRole = linkedMember ? normalizeMemberRole(linkedMember.role) : normalizeMemberRole(u.role);
-        const roleInfo = getRoleInfo(effectiveRole);
-        return `
-            <tr>
-                <td>${index + 1}</td>
-                <td class="text-start fw-bold">${this.escapeHtml(u.fullName || "-")}</td>
-                <td><code>${this.escapeHtml(u.userName)}</code></td>
-                <td>
-                    <span class="badge ${roleInfo.badgeClass}">${roleInfo.icon} ${this.escapeHtml(roleInfo.label)}</span>
-                </td>
-                <td><code>${this.escapeHtml(u.password || "")}</code></td>
-            </tr>
-        `;
-    }).join("");
-},
-
-handleCreateAccount() {
-    const memberId = document.getElementById("accountMemberSelect").value;
-    const username = document.getElementById("newAccountUsername").value;
-    const password = document.getElementById("newAccountPassword").value;
-
-    const result = MemberService.createMemberAccount({ memberId, userName: username, password });
-    if (result.success) {
-        this.showToast(result.message, "success");
-        this.renderAdminAccounts();
-    } else {
-        this.showToast(result.message, "danger");
-    }
+    this.renderAdminMembers();
 },
 
 getActiveEarlyMealNotifications() {
