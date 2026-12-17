@@ -32,6 +32,8 @@ const AdminService = {
                     status: status,
                     afterMealConfirmed: isAfterMeal ? Boolean(reg && reg.afterMealConfirmed) : false,
                     afterMealConfirmedAt: isAfterMeal && reg ? (reg.afterMealConfirmedAt || null) : null,
+                    isSkippedMeal: Boolean(reg && reg.isSkippedMeal),
+                    skipReportNote: reg && reg.skipReportNote ? reg.skipReportNote : "",
                     registeredAt: reg ? reg.registeredAt : null,
                     lateReason: reg ? reg.lateReason : null,
                     memberName: member.fullName,
@@ -535,7 +537,10 @@ const AdminService = {
                 r.mealDate === report.mealDate &&
                 Number(r.mealType) === Number(report.mealType)
             );
-            const oldStatus = existingIdx >= 0 ? allRegistrations[existingIdx].status : report.reportedStatus;
+            const existingReg = existingIdx >= 0 ? allRegistrations[existingIdx] : null;
+            const keptStatus = (existingReg && existingReg.status !== null && existingReg.status !== undefined && Number(existingReg.status) !== CONFIG.MEAL_STATUS.NOT_REGISTERED.id)
+                ? Number(existingReg.status)
+                : Number(report.reportedStatus);
             const noteSuffix = report.note ? ` - ${report.note}` : "";
             const reviewSuffix = cleanReviewNote ? ` | Duyệt: ${cleanReviewNote}` : "";
             const reasonText = `Bỏ cơm (Báo: ${report.reporterName}${noteSuffix}${reviewSuffix})`;
@@ -545,14 +550,12 @@ const AdminService = {
                 ex.memberId = Number(report.memberId);
                 ex.mealDate = report.mealDate;
                 ex.mealType = Number(report.mealType);
-                ex.status = CONFIG.MEAL_STATUS.NO_MEAL.id;
-                ex.registeredAt = nowIso;
-                ex.registeredBy = adminName;
-                ex.isOverride = true;
-                ex.isSkipApproved = true;
-                ex.afterMealConfirmed = false;
-                ex.afterMealConfirmedAt = null;
-                ex.lateReason = reasonText;
+                // Giữ nguyên trạng thái Ăn đúng giờ hoặc Ăn sau, chỉ đánh dấu bỏ cơm và ghi chú
+                ex.status = keptStatus;
+                ex.isSkippedMeal = true;
+                ex.skipApprovedAt = nowIso;
+                ex.skipApprovedBy = adminName;
+                ex.skipReportNote = reasonText;
                 updatedRegRecord = ex;
             } else {
                 const newRegId = allRegistrations.length > 0
@@ -563,14 +566,17 @@ const AdminService = {
                     memberId: Number(report.memberId),
                     mealDate: report.mealDate,
                     mealType: Number(report.mealType),
-                    status: CONFIG.MEAL_STATUS.NO_MEAL.id,
-                    registeredAt: nowIso,
-                    registeredBy: adminName,
-                    isOverride: true,
-                    isSkipApproved: true,
+                    status: keptStatus,
+                    registeredAt: null,
+                    registeredBy: null,
+                    isOverride: false,
+                    isSkippedMeal: true,
+                    skipApprovedAt: nowIso,
+                    skipApprovedBy: adminName,
+                    skipReportNote: reasonText,
                     afterMealConfirmed: false,
                     afterMealConfirmedAt: null,
-                    lateReason: reasonText
+                    lateReason: ""
                 };
                 allRegistrations.push(updatedRegRecord);
             }
@@ -585,8 +591,8 @@ const AdminService = {
                 memberId: Number(report.memberId),
                 mealDate: report.mealDate,
                 mealType: Number(report.mealType),
-                oldStatus: oldStatus,
-                newStatus: CONFIG.MEAL_STATUS.NO_MEAL.id,
+                oldStatus: keptStatus,
+                newStatus: keptStatus,
                 actorName: adminName,
                 actorUserId: adminUserId,
                 actionAt: nowIso,
@@ -601,7 +607,7 @@ const AdminService = {
                 if (!regCloudRes || !regCloudRes.synced) {
                     return {
                         success: false,
-                        message: "Không thể cập nhật trạng thái Không ăn lên máy chủ Cloud lúc này. Vui lòng thử lại!"
+                        message: "Không thể cập nhật đánh dấu Bỏ cơm lên máy chủ Cloud lúc này. Vui lòng thử lại!"
                     };
                 }
             }
@@ -635,11 +641,12 @@ const AdminService = {
         const updatedReports = reports.map(r => (r && r.id === reportId) ? { ...r, ...patch } : r);
         DB.saveSkipReportsLocal(updatedReports);
 
+        const keptStatusName = getMealStatusInfo(report.reportedStatus).name;
         return {
             success: true,
             approved: Boolean(approve),
             message: approve
-                ? `✅ Đã duyệt báo cáo bỏ cơm: chuyển ${report.memberName} sang "Không ăn"!`
+                ? `✅ Đã duyệt đánh dấu "Bỏ cơm" cho ${report.memberName} (vẫn giữ nguyên trạng thái ${keptStatusName})!`
                 : `❌ Đã từ chối báo cáo bỏ cơm của ${report.memberName}.`
         };
     },

@@ -1441,14 +1441,21 @@ renderMealHistory() {
             }
         }
 
+        const isSkippedBadge = item.isSkippedMeal
+            ? `<span class="badge bg-danger ms-1">🚫 Bỏ cơm</span>`
+            : "";
+        const skipNoteHtml = item.skipReportNote
+            ? `<div class="small text-danger fw-semibold mt-1">🚫 ${this.escapeHtml(item.skipReportNote)}</div>`
+            : "";
         return `
             <tr>
                 <td>${index + 1}</td>
                 <td><strong>${TimeSimulator.formatDateTimeDisplay(new Date(item.mealDate + "T00:00:00")).split(" ")[0]}</strong></td>
                 <td><span class="badge ${item.mealInfo.badgeClass}">${item.mealInfo.name}</span></td>
                 <td>
-                    <span class="badge ${item.statusInfo.badgeClass}">${item.statusInfo.name}</span>${afterMealBadge}
+                    <span class="badge ${item.statusInfo.badgeClass}">${item.statusInfo.name}</span>${afterMealBadge}${isSkippedBadge}
                     ${afterMealAction}
+                    ${skipNoteHtml}
                 </td>
                 <td>
                     <span class="fw-medium">${this.escapeHtml(item.registeredBy || member.fullName || "Thành viên")}</span>
@@ -1507,10 +1514,13 @@ renderAdminMeals(dateStr) {
                                 </div>
                            ` : ""}`
                         : ""}
-                    ${this.buildSkipReportInlineControl(r.memberId, r.mealDate, r.mealType, r.status)}
+                    ${this.buildSkipReportInlineControl(r.memberId, r.mealDate, r.mealType, r.status, r.isSkippedMeal)}
                 </td>
                 <td class="small text-muted">${TimeSimulator.formatDateTimeDisplay(r.registeredAt) || `Mặc định (${getDefaultMealStatus(r.mealDate, r.mealType, r.memberRole).name})`}</td>
-                <td class="small text-start">${r.lateReason ? this.escapeHtml(r.lateReason) : "-"}</td>
+                <td class="small text-start">${[
+                    r.lateReason ? this.escapeHtml(r.lateReason) : "",
+                    r.skipReportNote ? `<span class="text-danger fw-bold">🚫 ${this.escapeHtml(r.skipReportNote)}</span>` : ""
+                ].filter(Boolean).join("<br>") || "-"}</td>
             </tr>
         `).join("");
 },
@@ -2286,6 +2296,8 @@ prepareStatsMembersData(targetDate) {
                 afterMealConfirmed: effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? Boolean(reg && reg.afterMealConfirmed) : false,
                 afterMealConfirmedAt: effectiveStatus === CONFIG.MEAL_STATUS.AFTER_MEAL.id && reg ? (reg.afterMealConfirmedAt || null) : null,
                 statusInfo: getMealStatusInfo(effectiveStatus),
+                isSkippedMeal: Boolean(reg && reg.isSkippedMeal),
+                skipReportNote: hasValidReg ? (reg.skipReportNote || "") : "",
                 registeredAt: hasValidReg ? reg.registeredAt : null,
                 lateReason: hasValidReg ? (reg.lateReason || "") : ""
             });
@@ -2446,19 +2458,19 @@ renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, stat
                    </div>`
                 : "";
             const skipBtn = AuthService.getCurrentUser() && item.mealDate
-                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status)
+                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status, item.isSkippedMeal)
                 : "";
             statusBadge = `<span class="badge bg-warning text-dark">⏳ Ăn sau</span>${eatenBadge}${adminBtn}${skipBtn}`;
         } else if (item.status === CONFIG.MEAL_STATUS.EARLY_MEAL.id) {
             statusBadge = '<span class="badge bg-info text-dark">⚡ Ăn sớm</span>';
         } else if (item.status === CONFIG.MEAL_STATUS.NO_MEAL.id) {
             const skipTag = AuthService.getCurrentUser() && item.mealDate
-                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status)
+                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status, item.isSkippedMeal)
                 : "";
             statusBadge = `<span class="badge bg-secondary">❌ Không ăn</span>${skipTag}`;
         } else {
             const skipBtn = AuthService.getCurrentUser() && item.mealDate
-                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status)
+                ? this.buildSkipReportInlineControl(item.memberId, item.mealDate, item.mealType, item.status, item.isSkippedMeal)
                 : "";
             statusBadge = `<span class="badge bg-success">✅ Ăn đúng giờ</span>${skipBtn}`;
         }
@@ -2469,16 +2481,20 @@ renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, stat
             ? `<span class="text-success fw-medium">Đã ăn lúc ${new Date(item.afterMealConfirmedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</span>`
             : "";
         const safeLateReason = item.lateReason ? this.escapeHtml(item.lateReason) : "";
-        let noteText = '<span class="text-muted">-</span>';
+        const safeSkipNote = item.skipReportNote ? `<span class="text-danger fw-bold">🚫 ${this.escapeHtml(item.skipReportNote)}</span>` : "";
+        const noteLines = [];
         if (safeLateReason && item.status === CONFIG.MEAL_STATUS.EARLY_MEAL.id) {
-            noteText = `<span class="text-info-emphasis fw-bold">Ăn sớm lúc: ${safeLateReason}</span>`;
-        } else if (safeLateReason && eatenTimeText) {
-            noteText = `<span class="text-danger fw-bold">Ăn lúc: ${safeLateReason}</span><br>${eatenTimeText}`;
+            noteLines.push(`<span class="text-info-emphasis fw-bold">Ăn sớm lúc: ${safeLateReason}</span>`);
         } else if (safeLateReason) {
-            noteText = `<span class="text-danger fw-bold">Ăn lúc: ${safeLateReason}</span>`;
-        } else if (eatenTimeText) {
-            noteText = eatenTimeText;
+            noteLines.push(`<span class="text-danger fw-bold">Ăn lúc: ${safeLateReason}</span>`);
         }
+        if (eatenTimeText) {
+            noteLines.push(eatenTimeText);
+        }
+        if (safeSkipNote) {
+            noteLines.push(safeSkipNote);
+        }
+        const noteText = noteLines.length > 0 ? noteLines.join("<br>") : '<span class="text-muted">-</span>';
 
         return `
             <tr>
@@ -4495,20 +4511,18 @@ buildSkipReportStatusBadge(report) {
     return '<span class="badge bg-secondary">❌ Admin đã từ chối</span>';
 },
 
-buildSkipReportInlineControl(memberId, dateStr, mealType, statusId) {
+buildSkipReportInlineControl(memberId, dateStr, mealType, statusId, isSkippedMeal = false) {
     if (!AuthService.getCurrentUser() || !dateStr) return "";
     const todayStr = TimeSimulator.getTodayString();
     const existing = (typeof MealService !== "undefined" && typeof MealService.getSkipReportForMeal === "function")
         ? MealService.getSkipReportForMeal(memberId, dateStr, mealType)
         : null;
 
-    if (existing) {
-        if (existing.status === "pending") {
-            return `<div class="mt-1 d-print-none"><span class="badge bg-warning text-dark">⏳ Chờ duyệt bỏ cơm</span></div>`;
-        }
-        if (existing.status === "approved") {
-            return `<div class="mt-1 d-print-none"><span class="badge bg-danger">🚫 Đã duyệt bỏ cơm</span></div>`;
-        }
+    if (isSkippedMeal || (existing && existing.status === "approved")) {
+        return `<div class="mt-1"><span class="badge bg-danger">🚫 Bỏ cơm</span></div>`;
+    }
+    if (existing && existing.status === "pending") {
+        return `<div class="mt-1 d-print-none"><span class="badge bg-warning text-dark">⏳ Chờ duyệt bỏ cơm</span></div>`;
     }
 
     const numStatus = Number(statusId);
@@ -4545,7 +4559,7 @@ renderAdminMealsSkipAlert() {
         <div class="alert alert-warning border-warning shadow-sm mb-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
                 <strong>🚩 Có ${pendingList.length} báo cáo bỏ cơm (không ăn) đang chờ Admin duyệt!</strong>
-                <div class="small text-dark">Hãy kiểm tra và bấm Duyệt để cập nhật trạng thái bữa ăn sang "Không ăn".</div>
+                <div class="small text-dark">Bấm Duyệt để đánh dấu "🚫 Bỏ cơm" &amp; lưu ghi chú (vẫn giữ nguyên trạng thái Ăn đúng giờ / Ăn sau).</div>
             </div>
             <a href="#skip-reports" class="btn btn-danger btn-sm fw-bold">
                 👁️ Xem &amp; Duyệt ngay (${pendingList.length})
@@ -4738,7 +4752,7 @@ renderSkipCandidatesTable() {
                    </div>`
                 : '<span class="badge bg-warning text-dark">⏳ Đã gửi Admin</span>';
         } else if (rep && rep.status === "approved") {
-            actionHtml = '<span class="badge bg-danger">🚫 Đã chuyển Không ăn</span>';
+            actionHtml = '<span class="badge bg-danger">🚫 Bỏ cơm (Đã duyệt)</span>';
         } else if (rep && rep.status === "rejected" && !isAdmin) {
             actionHtml = '<span class="badge bg-secondary">Admin đã từ chối</span>';
         } else {

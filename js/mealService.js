@@ -641,6 +641,8 @@ const MealService = {
                 isOverride,
                 afterMealConfirmed: isAfterMeal ? Boolean(r.afterMealConfirmed) : false,
                 afterMealConfirmedAt: isAfterMeal ? (r.afterMealConfirmedAt || null) : null,
+                isSkippedMeal: Boolean(r.isSkippedMeal),
+                skipReportNote: r.skipReportNote || "",
                 mealInfo: getMealTypeInfo(r.mealType),
                 statusInfo: getMealStatusInfo(r.status)
             };
