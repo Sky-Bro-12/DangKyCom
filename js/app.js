@@ -642,6 +642,9 @@ const App = {
         }
 
         this.activeMealDate = dateStr || TimeSimulator.getTodayString();
+        if (typeof DB !== "undefined" && DB.isCloudReady && typeof DB.ensureDateRegistrationsLoaded === "function") {
+            DB.ensureDateRegistrationsLoaded(this.activeMealDate);
+        }
         const dateInput = document.getElementById("mealRegisterDate");
         if (dateInput) {
             dateInput.value = this.activeMealDate;

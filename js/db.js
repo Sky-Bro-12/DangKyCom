@@ -45,6 +45,7 @@ const DB = {
     MONTHLY_EGRESS_KEY: "meal_app_monthly_egress_stats",
     CLOUD_MEASURE_LOCK_KEY: "meal_app_last_cloud_measure_at",
     CLOUD_MEASURE_COOLDOWN_MS: 3 * 24 * 60 * 60 * 1000,
+    REALTIME_REG_FUTURE_DAYS: 7,
     _cloudMeasureLockSynced: false,
 
     // ==========================================
@@ -218,6 +219,13 @@ const DB = {
         }
     },
 
+    // Cửa sổ đồng bộ realtime cho đăng ký cơm: hôm nay -> +7 ngày để tiết kiệm lượt đọc/băng thông
+    getRealtimeWindowBounds() {
+        const minDate = this.getSyncMinDateString(0);
+        const maxDate = this.getSyncMinDateString(-this.REALTIME_REG_FUTURE_DAYS);
+        return { minDate, maxDate };
+    },
+
     // Tính mốc ngày giới hạn tải dữ liệu Cloud (mặc định từ hôm nay trở về sau) để tiết kiệm tối đa lượt đọc Firestore
     getSyncMinDateString(daysBack = 0) {
         const base = typeof TimeSimulator !== "undefined" ? TimeSimulator.now() : new Date();
@@ -312,9 +320,9 @@ const DB = {
         }
 
         const hasCoreSynced = this.syncedCollections.has("members") && this.syncedCollections.has("registrations");
-        const todayStr = this.getSyncMinDateString(0);
-        const needsPastDateFetch = Boolean(dateStr && dateStr < todayStr);
-        const hasDateSynced = !needsPastDateFetch || this.loadedPastDates.has(dateStr);
+        const { minDate, maxDate } = this.getRealtimeWindowBounds();
+        const needsOnDemandDateFetch = Boolean(dateStr && (dateStr < minDate || dateStr > maxDate));
+        const hasDateSynced = !needsOnDemandDateFetch || this.loadedPastDates.has(dateStr);
 
         if (hasCoreSynced && hasDateSynced) {
             return {
@@ -483,10 +491,11 @@ const DB = {
         });
         this.unsubscribers.push(bundleUnsub);
 
-        // 2. Chỉ lắng nghe registrations từ hôm nay trở về sau
-        const todayStr = this.getSyncMinDateString(0);
+        // 2. Chỉ lắng nghe realtime registrations trong cửa sổ hôm nay -> +7 ngày
+        const { minDate: todayStr, maxDate: maxRealtimeDateStr } = this.getRealtimeWindowBounds();
         const regsUnsub = this.firestore.collection("registrations")
             .where("mealDate", ">=", todayStr)
+            .where("mealDate", "<=", maxRealtimeDateStr)
             .onSnapshot(snapshot => {
                 if (this.isMutatingCloud) return;
                 if (this.lastCloudError) {
@@ -498,12 +507,14 @@ const DB = {
                 this.recordLastCloudSync();
                 this.trackSnapshotEgress("registrations", snapshot, "other");
 
-                const cloudTodayPlus = [];
-                snapshot.forEach(doc => cloudTodayPlus.push(doc.data()));
+                const cloudWindowDocs = [];
+                snapshot.forEach(doc => cloudWindowDocs.push(doc.data()));
 
-                // Giữ lại các ngày quá khứ đã tải theo nhu cầu, thay thế phần từ hôm nay trở đi bằng dữ liệu mới nhất trên Cloud
-                const existingPast = this.getRegistrations().filter(r => r.mealDate && r.mealDate < todayStr);
-                const combined = this.mergePendingRegistrations([...existingPast, ...cloudTodayPlus]);
+                // Giữ lại các ngày ngoài cửa sổ realtime [todayStr..maxRealtimeDateStr] đã tải theo nhu cầu (quá khứ & tương lai xa > +7 ngày)
+                const existingOutOfWindow = this.getRegistrations().filter(r =>
+                    r.mealDate && (r.mealDate < todayStr || r.mealDate > maxRealtimeDateStr)
+                );
+                const combined = this.mergePendingRegistrations([...existingOutOfWindow, ...cloudWindowDocs]);
                 this.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, combined);
 
                 window.dispatchEvent(new CustomEvent("cloud-data-updated", { detail: { collection: "registrations" } }));
@@ -1176,11 +1187,12 @@ const DB = {
         this.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, merged);
     },
 
-    // Tải đăng ký cơm của 1 ngày trong quá khứ theo nhu cầu (chỉ tải 1 lần mỗi ngày)
+    // Tải đăng ký cơm của 1 ngày nằm ngoài cửa sổ realtime [hôm nay..+7 ngày] theo nhu cầu (chỉ tải 1 lần mỗi ngày)
     async ensureDateRegistrationsLoaded(dateStr) {
         if (!this.firestore || !this.isCloudReady || !dateStr || !this.isBrowserOnline()) return;
-        const todayStr = this.getSyncMinDateString(0);
-        if (dateStr >= todayStr || this.loadedPastDates.has(dateStr)) return;
+        const { minDate, maxDate } = this.getRealtimeWindowBounds();
+        const inRealtimeWindow = dateStr >= minDate && dateStr <= maxDate;
+        if (inRealtimeWindow || this.loadedPastDates.has(dateStr)) return;
         this.loadedPastDates.add(dateStr);
 
         try {
