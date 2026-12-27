@@ -55,6 +55,11 @@ const App = {
             }
         } catch (e) {}
 
+        // Đồng bộ giờ chuẩn máy chủ ngay khi khởi động để chống lệch/chỉnh giờ thiết bị
+        if (typeof TimeSimulator !== "undefined" && typeof TimeSimulator.syncServerTime === "function") {
+            TimeSimulator.syncServerTime();
+        }
+
         // Đăng ký Service Worker nhận Web Push nền khi tắt trang web
         this.initServiceWorkerAndBackgroundPush();
 
@@ -218,7 +223,25 @@ const App = {
             }
         });
 
+        window.addEventListener("server-time-synced", () => {
+            if (typeof this.updateLiveCountdowns === "function") {
+                this.updateLiveCountdowns();
+            }
+            if (["meal-register", "member-history", "admin-stats", "admin-reminders"].includes(this.currentView)) {
+                this.refreshCurrentView();
+            }
+        });
+
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden && typeof TimeSimulator !== "undefined" && typeof TimeSimulator.syncServerTime === "function") {
+                TimeSimulator.syncServerTime(true);
+            }
+        });
+
         window.addEventListener("online", () => {
+            if (typeof TimeSimulator !== "undefined" && typeof TimeSimulator.syncServerTime === "function") {
+                TimeSimulator.syncServerTime(true);
+            }
             this.publicStatsStalePreviewAccepted = false;
             if (typeof DB !== "undefined") {
                 if (DB.lastCloudError === "network-unavailable") {
@@ -556,6 +579,10 @@ const App = {
             errorAlert.classList.add("d-none");
             errorAlert.textContent = "";
         }
+        const passInputEl = document.getElementById("loginPassword");
+        const toggleBtnEl = document.getElementById("toggleLoginPasswordBtn");
+        if (passInputEl) passInputEl.type = "password";
+        if (toggleBtnEl) toggleBtnEl.textContent = "👁️";
 
         form.onsubmit = async (e) => {
             e.preventDefault();
@@ -563,8 +590,8 @@ const App = {
                 errorAlert.classList.add("d-none");
                 errorAlert.textContent = "";
             }
-            const username = document.getElementById("loginUsername").value;
-            const password = document.getElementById("loginPassword").value;
+            const username = document.getElementById("loginUsername").value.trim();
+            const password = document.getElementById("loginPassword").value.replace(/[\r\n]+/g, "").trim();
             const submitBtn = form.querySelector('button[type="submit"]');
             const originalHtml = submitBtn ? submitBtn.innerHTML : "ĐĂNG NHẬP";
 
@@ -732,6 +759,20 @@ const App = {
         const container = document.getElementById("mealCardsContainer");
         container.innerHTML = "";
 
+        if (typeof TimeSimulator.isDeviceClockSkewed === "function" && TimeSimulator.isDeviceClockSkewed(120000)) {
+            const syncInfo = TimeSimulator.getServerSyncInfo();
+            const absMins = Math.abs(syncInfo.skewMinutes || Math.round(syncInfo.skewMs / 60000));
+            const dirLabel = syncInfo.skewMs > 0 ? "chạy nhanh hơn" : "chạy chậm hơn";
+            const nowServerLabel = TimeSimulator.formatDateTimeDisplay(TimeSimulator.now());
+            container.insertAdjacentHTML("beforeend", `
+                <div class="col-12 mb-3">
+                    <div class="alert alert-warning border-warning py-2 px-3 small mb-0">
+                        ⚠️ <strong>Lưu ý đồng hồ thiết bị:</strong> Giờ trên máy của bạn đang ${dirLabel} giờ chuẩn máy chủ khoảng <strong>${absMins} phút</strong>. Hệ thống đang tự động khóa/mở bữa ăn theo <strong>giờ chuẩn máy chủ (${nowServerLabel})</strong>.
+                    </div>
+                </div>
+            `);
+        }
+
         const isPriestMember = normalizeMemberRole(member.role) === CONFIG.ROLES.PRIEST;
         const isPastDateView = this.activeMealDate < TimeSimulator.getTodayString();
 
@@ -756,6 +797,11 @@ const App = {
             const afterMealConfirmed = isAfterMealSaved ? Boolean(currentReg.afterMealConfirmed) : false;
             const afterMealTimeText = (isAfterMealSaved && afterMealConfirmed && currentReg.afterMealConfirmedAt)
                 ? TimeSimulator.formatDateTimeDisplay(currentReg.afterMealConfirmedAt)
+                : "";
+            const afterMealByText = (isAfterMealSaved && afterMealConfirmed && currentReg.afterMealConfirmedBy)
+                ? (currentReg.afterMealConfirmedByAdmin
+                    ? `Admin đánh hộ (${this.escapeHtml(currentReg.afterMealConfirmedBy)})`
+                    : this.escapeHtml(currentReg.afterMealConfirmedBy))
                 : "";
 
             const statusBadge = isAccountLocked
@@ -795,7 +841,7 @@ const App = {
                         </div>
                         <div class="small mt-1 ${afterMealConfirmed ? "text-success" : "text-danger"}">
                             ${afterMealConfirmed
-                                ? `Đã xác nhận đã ăn${afterMealTimeText ? ` lúc ${afterMealTimeText}` : ""}.`
+                                ? `Đã xác nhận đã ăn${afterMealTimeText ? ` lúc ${afterMealTimeText}` : ""}${afterMealByText ? ` <span class="text-muted">• Bởi: <strong>${afterMealByText}</strong></span>` : ""}.`
                                 : (!confirmTimeCheck.allowed
                                     ? `Mặc định là <strong>Chưa ăn</strong>. Chỉ được phép đánh <strong>Đã ăn</strong> sau <strong>${meal.mealTime}</strong>.`
                                     : 'Mặc định là <strong>Chưa ăn</strong>. Khi ăn rồi, bấm chọn <strong>Đã ăn</strong>.')}
@@ -949,7 +995,7 @@ this.updateLiveCountdowns();
 buildMealRegisterSyncSignature(memberId, dateStr) {
     const ownRegs = MealService.getMemberRegistrationsForDate(memberId, dateStr);
     const ownSig = ownRegs
-        .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}:${r.lateReason || ""}`)
+        .map(r => `${r.mealType}:${r.status}:${r.afterMealConfirmed ? 1 : 0}:${r.afterMealConfirmedBy || ""}:${r.lateReason || ""}`)
         .sort()
         .join("|");
 
@@ -976,7 +1022,7 @@ buildMealRegisterSyncSignature(memberId, dateStr) {
             Number(r.status) === CONFIG.MEAL_STATUS.AFTER_MEAL.id &&
             sameRoleMemberIds.has(Number(r.memberId))
         )
-        .map(r => `${r.memberId}:${r.mealType}:${r.afterMealConfirmed ? 1 : 0}:${r.afterMealConfirmedAt || ""}`)
+        .map(r => `${r.memberId}:${r.mealType}:${r.afterMealConfirmed ? 1 : 0}:${r.afterMealConfirmedAt || ""}:${r.afterMealConfirmedBy || ""}`)
         .sort()
         .join("|");
 
@@ -1011,6 +1057,9 @@ renderAfterMealPeersSection(memberId, dateStr) {
                         const timeText = (p.afterMealConfirmed && p.afterMealConfirmedAt)
                             ? TimeSimulator.formatDateTimeDisplay(p.afterMealConfirmedAt)
                             : "-";
+                        const confirmedByBadge = (p.afterMealConfirmed && p.afterMealConfirmedBy)
+                            ? `<div class="small text-muted">${p.afterMealConfirmedByAdmin ? "🛡️ " : ""}${this.escapeHtml(p.afterMealConfirmedBy)}</div>`
+                            : "";
                         const selfTag = p.isSelf
                             ? '<span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle ms-1">Bạn</span>'
                             : "";
@@ -1021,7 +1070,7 @@ renderAfterMealPeersSection(memberId, dateStr) {
                                 <td class="text-start fw-bold text-dark">${this.escapeHtml(p.memberName)}${selfTag}</td>
                                 <td><span class="badge ${p.roleInfo.badgeClass}">${p.roleInfo.icon} ${this.escapeHtml(p.roleInfo.label)}</span></td>
                                 <td>${statusBadge}</td>
-                                <td class="small text-muted">${this.escapeHtml(timeText)}</td>
+                                <td class="small text-muted">${this.escapeHtml(timeText)}${confirmedByBadge}</td>
                             </tr>
                         `;
                     }).join("");
@@ -1103,9 +1152,18 @@ async handleConfirmAfterMeal(dateStr, mealId, hasEaten) {
     const member = AuthService.getCurrentMember();
     if (!member) return;
 
+    if (typeof TimeSimulator !== "undefined" && typeof TimeSimulator.syncServerTime === "function") {
+        await TimeSimulator.syncServerTime(true);
+    }
+
     const deferLocal = typeof DB !== "undefined" && DB.isCloudReady;
     const res = MealService.confirmAfterMealStatus(member.id, dateStr, mealId, hasEaten, { deferLocalSave: deferLocal });
     if (!res.success) {
+        if (this.currentView === "meal-register") {
+            this.renderMealRegister(this.activeMealDate || dateStr);
+        } else if (this.currentView === "meal-history") {
+            this.renderMealHistory();
+        }
         this.showToast(res.message, "danger");
         return;
     }
@@ -1140,7 +1198,9 @@ async handleConfirmAfterMeal(dateStr, mealId, hasEaten) {
     } else {
         const errMsg = cloudRes && cloudRes.reason === "resource-exhausted"
             ? "❌ Máy chủ Firebase đã hết hạn mức hôm nay! Xác nhận Đã ăn CHƯA được lưu lên hệ thống."
-            : "❌ Mất kết nối mạng hoặc không gửi được lên máy chủ! Xác nhận Đã ăn CHƯA được lưu. Vui lòng bật mạng ổn định và bấm lại.";
+            : (cloudRes && cloudRes.reason === "permission-denied"
+                ? "❌ Máy chủ Firebase từ chối lưu vì theo giờ chuẩn máy chủ hiện chưa tới giờ ăn để đánh Đã ăn!"
+                : "❌ Mất kết nối mạng hoặc không gửi được lên máy chủ! Xác nhận Đã ăn CHƯA được lưu. Vui lòng bật mạng ổn định và bấm lại.");
         this.showMealSyncErrorAlert(errMsg);
         this.showToast(errMsg, "danger");
     }
@@ -1153,6 +1213,10 @@ async saveMealRegistration() {
     if (!member.isActive) {
         this.showToast("Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên (admin) để được mở khóa.", "danger");
         return;
+    }
+
+    if (typeof TimeSimulator !== "undefined" && typeof TimeSimulator.syncServerTime === "function") {
+        await TimeSimulator.syncServerTime(true);
     }
 
     const dateStr = document.getElementById("mealRegisterDate").value;
@@ -1268,6 +1332,10 @@ async saveMealRegistration() {
             this.showToast(`✅ Đã lưu và đồng bộ lên hệ thống (${localRes.changedItems.length} bữa ăn)!`, "success");
         } else if (cloudRes.reason === "resource-exhausted") {
             const errMsg = "❌ Máy chủ Firebase đã hết hạn mức miễn phí hôm nay! Đăng ký CHƯA được lưu lên hệ thống chung.";
+            this.showMealSyncErrorAlert(errMsg);
+            this.showToast(errMsg, "danger");
+        } else if (cloudRes.reason === "permission-denied") {
+            const errMsg = "❌ Máy chủ Firebase từ chối lưu vì theo giờ chuẩn máy chủ đã quá hạn khóa đổi trạng thái bữa ăn!";
             this.showMealSyncErrorAlert(errMsg);
             this.showToast(errMsg, "danger");
         } else {
@@ -1436,6 +1504,9 @@ renderMealHistory() {
         const isSkippedBadge = item.isSkippedMeal
             ? `<span class="badge bg-danger ms-1">🚫 Bỏ cơm</span>`
             : "";
+        const afterMealMetaHtml = (isAfterMeal && item.afterMealConfirmed)
+            ? `<div class="small text-success mt-1">🍽️ Đã ăn${item.afterMealConfirmedAt ? ` lúc ${TimeSimulator.formatDateTimeDisplay(item.afterMealConfirmedAt)}` : ""}${item.afterMealConfirmedBy ? ` • Bởi: <strong>${this.escapeHtml(item.afterMealConfirmedBy)}</strong>` : ""}</div>`
+            : "";
         const skipNoteHtml = item.skipReportNote
             ? `<div class="small text-danger fw-semibold mt-1">🚫 ${this.escapeHtml(item.skipReportNote)}</div>`
             : "";
@@ -1446,6 +1517,7 @@ renderMealHistory() {
                 <td><span class="badge ${item.mealInfo.badgeClass}">${item.mealInfo.name}</span></td>
                 <td>
                     <span class="badge ${item.statusInfo.badgeClass}">${item.statusInfo.name}</span>${afterMealBadge}${isSkippedBadge}
+                    ${afterMealMetaHtml}
                     ${afterMealAction}
                     ${skipNoteHtml}
                 </td>
@@ -2412,7 +2484,15 @@ renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, stat
         const mealIcon = item.mealType === 0 ? "🌅" : (item.mealType === 1 ? "☀️" : "🌇");
         const formattedTime = item.registeredAt ? new Date(item.registeredAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "Mặc định";
         const eatenTimeText = (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id && item.afterMealConfirmed && item.afterMealConfirmedAt)
-            ? `<span class="text-success fw-medium">Đã ăn lúc ${new Date(item.afterMealConfirmedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</span>`
+            ? `<span class="text-success fw-medium">Đã ăn lúc ${new Date(item.afterMealConfirmedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}${item.afterMealConfirmedBy ? ` <span class="text-muted">(${item.afterMealConfirmedByAdmin ? "🛡️ Admin đánh hộ: " : "Bởi: "}<strong>${this.escapeHtml(item.afterMealConfirmedBy)}</strong>)</span>` : ""}</span>`
+            : ((item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id && item.afterMealConfirmed && item.afterMealConfirmedBy)
+                ? `<span class="text-success fw-medium">Đã ăn <span class="text-muted">(${item.afterMealConfirmedByAdmin ? "🛡️ Admin đánh hộ: " : "Bởi: "}<strong>${this.escapeHtml(item.afterMealConfirmedBy)}</strong>)</span></span>`
+                : "");
+        const clockSkewWarnText = (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id && item.afterMealConfirmed && item.afterMealClockSkewMinutes !== null && item.afterMealClockSkewMinutes !== undefined && Math.abs(Number(item.afterMealClockSkewMinutes)) >= 2)
+            ? `<span class="badge bg-warning text-dark">⚠️ Đồng hồ máy lệch ${Number(item.afterMealClockSkewMinutes) > 0 ? "+" : ""}${Number(item.afterMealClockSkewMinutes)} phút</span>`
+            : "";
+        const revertAuditText = (item.status === CONFIG.MEAL_STATUS.AFTER_MEAL.id && !item.afterMealConfirmed && item.afterMealLastRevertedAt)
+            ? `<span class="small text-muted">Từng đổi Chưa ăn lúc ${new Date(item.afterMealLastRevertedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}${item.afterMealLastRevertedBy ? ` (${this.escapeHtml(item.afterMealLastRevertedBy)})` : ""}${item.afterMealLastConfirmedBy ? ` • Trước đó đánh bởi: ${this.escapeHtml(item.afterMealLastConfirmedBy)}` : ""}</span>`
             : "";
         const safeLateReason = item.lateReason ? this.escapeHtml(item.lateReason) : "";
         const safeSkipNote = item.skipReportNote ? `<span class="text-danger fw-bold">🚫 ${this.escapeHtml(item.skipReportNote)}</span>` : "";
@@ -2424,6 +2504,12 @@ renderFilteredDetailMembersTable({ targetDate = "", mealFilter, roleFilter, stat
         }
         if (eatenTimeText) {
             noteLines.push(eatenTimeText);
+        }
+        if (clockSkewWarnText) {
+            noteLines.push(clockSkewWarnText);
+        }
+        if (revertAuditText) {
+            noteLines.push(revertAuditText);
         }
         if (safeSkipNote) {
             noteLines.push(safeSkipNote);
@@ -2835,7 +2921,7 @@ renderAdminReminders(dateStr, mealTypeId) {
                     <td>
                         <span class="badge ${m.statusInfo.badgeClass}">${m.statusInfo.name}</span>
                         ${Number(m.mealStatus) === CONFIG.MEAL_STATUS.AFTER_MEAL.id
-                            ? `<span class="badge ${m.afterMealConfirmed ? "bg-success" : "bg-danger"} ms-1">${m.afterMealConfirmed ? "✅ Đã ăn" : "⏳ Chưa ăn"}</span>`
+                            ? `<span class="badge ${m.afterMealConfirmed ? "bg-success" : "bg-danger"} ms-1">${m.afterMealConfirmed ? "✅ Đã ăn" : "⏳ Chưa ăn"}</span>${m.afterMealConfirmed && m.afterMealConfirmedBy ? `<div class="small text-muted mt-1">${m.afterMealConfirmedByAdmin ? "🛡️ " : ""}Bởi: <strong>${this.escapeHtml(m.afterMealConfirmedBy)}</strong></div>` : ""}`
                             : ""}
                     </td>
                     <td>${user ? `<code>${this.escapeHtml(user.userName)}</code>` : '<span class="badge bg-secondary">Chưa có</span>'}</td>
@@ -3407,12 +3493,12 @@ renderAdminMembers() {
                 </td>
                 <td>
                     ${m.hasAccount
-            ? `<code class="fw-bold text-primary"${userStyle}>${this.escapeHtml(m.userName)}</code>`
+            ? `<code class="fw-bold text-primary notranslate" translate="no"${userStyle}>${this.escapeHtml(m.userName)}</code>`
             : '<span class="badge bg-secondary">Chưa cấp</span>'}
                 </td>
                 <td>
                     ${m.password
-            ? `<code class="text-secondary"${passStyle}>${this.escapeHtml(m.password)}</code>`
+            ? `<span class="d-inline-flex align-items-center gap-1 flex-nowrap"><code class="text-secondary notranslate" translate="no"${passStyle}>${this.escapeHtml(m.password)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 0.72rem; line-height: 1.2;" onclick="App.copyMemberPassword(${Number(m.id)})" title="Sao chép chính xác mật khẩu gốc">📋</button></span>`
             : '<span class="text-muted small">Chưa có</span>'}
                 </td>
                 <td>
@@ -3642,6 +3728,85 @@ async handleSaveOwnNickname() {
             saveBtn.disabled = false;
             saveBtn.innerHTML = originalHtml;
         }
+    }
+},
+
+toggleLoginPasswordVisibility() {
+    const input = document.getElementById("loginPassword");
+    const btn = document.getElementById("toggleLoginPasswordBtn");
+    if (!input) return;
+    const isHidden = input.type === "password";
+    input.type = isHidden ? "text" : "password";
+    if (btn) {
+        btn.textContent = isHidden ? "🙈" : "👁️";
+    }
+},
+
+async pasteLoginPasswordFromClipboard() {
+    const input = document.getElementById("loginPassword");
+    if (!input) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+        input.focus();
+        this.showToast("Trình duyệt không hỗ trợ đọc tự động, bạn bấm giữ ô mật khẩu hoặc nhấn Ctrl+V để dán nhé!", "info");
+        return;
+    }
+    try {
+        const raw = await navigator.clipboard.readText();
+        const cleaned = String(raw || "").replace(/[\r\n]+/g, "").trim();
+        if (!cleaned) {
+            this.showToast("Bộ nhớ tạm đang trống, chưa có mật khẩu nào được sao chép!", "warning");
+            return;
+        }
+        input.value = cleaned;
+        input.focus();
+        this.showToast("📋 Đã dán nguyên vẹn mật khẩu!", "success");
+    } catch (e) {
+        input.focus();
+        this.showToast("Trình duyệt chưa cấp quyền đọc clipboard. Hãy bấm vào ô mật khẩu và nhấn Ctrl+V (hoặc Dán)!", "warning");
+    }
+},
+
+handlePasswordPaste(event) {
+    const input = event && event.target;
+    const clipboard = event && (event.clipboardData || window.clipboardData);
+    if (!input || !clipboard) return;
+    const raw = clipboard.getData("text");
+    if (typeof raw !== "string") return;
+
+    event.preventDefault();
+    const cleaned = raw.replace(/[\r\n]+/g, "").trim();
+    const start = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+    const end = typeof input.selectionEnd === "number" ? input.selectionEnd : input.value.length;
+    input.value = input.value.slice(0, start) + cleaned + input.value.slice(end);
+    try {
+        const caret = start + cleaned.length;
+        input.setSelectionRange(caret, caret);
+    } catch (e) {}
+},
+
+async copyMemberPassword(memberId) {
+    const member = MemberService.getAllMembers().find(m => Number(m.id) === Number(memberId));
+    if (!member || !member.password) {
+        this.showToast("Thành viên này chưa có mật khẩu!", "warning");
+        return;
+    }
+    const text = String(member.password);
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.left = "-9999px";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+        }
+        this.showToast(`📋 Đã sao chép nguyên vẹn mật khẩu của ${member.fullName}!`, "success");
+    } catch (e) {
+        this.showToast("Không thể tự động sao chép, vui lòng bấm ✏️ Sửa để xem mật khẩu!", "warning");
     }
 },
 

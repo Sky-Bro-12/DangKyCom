@@ -280,6 +280,12 @@ const MealService = {
                     existing.isOverride = false;
                     existing.afterMealConfirmed = nextAfterMealConfirmed;
                     existing.afterMealConfirmedAt = nextAfterMealConfirmed ? nowIso : null;
+                    existing.afterMealConfirmedBy = nextAfterMealConfirmed ? selfMemberName : null;
+                    existing.afterMealConfirmedByAdmin = false;
+                    existing.afterMealDeviceTime = nextAfterMealConfirmed ? new Date().toISOString() : null;
+                    existing.afterMealClockSkewMinutes = (nextAfterMealConfirmed && typeof TimeSimulator.isServerTimeSynced === "function" && TimeSimulator.isServerTimeSynced())
+                        ? Math.round(TimeSimulator.getClockSkewMs() / 60000)
+                        : null;
                     existing.lateReason = nextTimeNote;
                     changedItems.push(existing);
                 } else {
@@ -291,6 +297,12 @@ const MealService = {
                     ) {
                         existing.afterMealConfirmed = nextAfterMealConfirmed;
                         existing.afterMealConfirmedAt = nextAfterMealConfirmed ? nowIso : null;
+                        existing.afterMealConfirmedBy = nextAfterMealConfirmed ? selfMemberName : null;
+                        existing.afterMealConfirmedByAdmin = false;
+                        existing.afterMealDeviceTime = nextAfterMealConfirmed ? new Date().toISOString() : null;
+                        existing.afterMealClockSkewMinutes = (nextAfterMealConfirmed && typeof TimeSimulator.isServerTimeSynced === "function" && TimeSimulator.isServerTimeSynced())
+                            ? Math.round(TimeSimulator.getClockSkewMs() / 60000)
+                            : null;
                         updatedSameStatus = true;
                     }
                     if (supportsTimeNote && hasExplicitTimeNote && nextTimeNote !== prevTimeNote) {
@@ -318,6 +330,12 @@ const MealService = {
                     isOverride: false,
                     afterMealConfirmed: nextAfterMealConfirmed,
                     afterMealConfirmedAt: nextAfterMealConfirmed ? nowIso : null,
+                    afterMealConfirmedBy: nextAfterMealConfirmed ? selfMemberName : null,
+                    afterMealConfirmedByAdmin: false,
+                    afterMealDeviceTime: nextAfterMealConfirmed ? new Date().toISOString() : null,
+                    afterMealClockSkewMinutes: (nextAfterMealConfirmed && typeof TimeSimulator.isServerTimeSynced === "function" && TimeSimulator.isServerTimeSynced())
+                        ? Math.round(TimeSimulator.getClockSkewMs() / 60000)
+                        : null,
                     lateReason: normalizedTimeNote
                 };
                 allRegistrations.push(newRecord);
@@ -483,6 +501,19 @@ const MealService = {
         existing.afterMealConfirmedBy = nextConfirmed
             ? (options && options.confirmedBy ? options.confirmedBy : targetMember.fullName)
             : null;
+        existing.afterMealConfirmedByAdmin = nextConfirmed ? Boolean(bypassTimeCheck) : false;
+        existing.afterMealDeviceTime = nextConfirmed ? new Date().toISOString() : null;
+        existing.afterMealClockSkewMinutes = (nextConfirmed && typeof TimeSimulator.isServerTimeSynced === "function" && TimeSimulator.isServerTimeSynced())
+            ? Math.round(TimeSimulator.getClockSkewMs() / 60000)
+            : null;
+        const actorLabel = (options && options.confirmedBy) ? options.confirmedBy : targetMember.fullName;
+        if (nextConfirmed) {
+            existing.afterMealLastConfirmedAt = nowIso;
+            existing.afterMealLastConfirmedBy = actorLabel;
+        } else {
+            existing.afterMealLastRevertedAt = nowIso;
+            existing.afterMealLastRevertedBy = actorLabel;
+        }
 
         if (!deferLocalSave) {
             DB.set(CONFIG.STORAGE_KEYS.REGISTRATIONS, allRegistrations);
@@ -556,6 +587,8 @@ const MealService = {
                     isSelf: Number(m.id) === numericMemberId,
                     afterMealConfirmed: Boolean(reg.afterMealConfirmed),
                     afterMealConfirmedAt: reg.afterMealConfirmedAt || null,
+                    afterMealConfirmedBy: reg.afterMealConfirmedBy || null,
+                    afterMealConfirmedByAdmin: Boolean(reg.afterMealConfirmedByAdmin),
                     lateReason: reg.lateReason || null
                 });
             });
@@ -641,6 +674,9 @@ const MealService = {
                 isOverride,
                 afterMealConfirmed: isAfterMeal ? Boolean(r.afterMealConfirmed) : false,
                 afterMealConfirmedAt: isAfterMeal ? (r.afterMealConfirmedAt || null) : null,
+                afterMealConfirmedBy: isAfterMeal ? (r.afterMealConfirmedBy || null) : null,
+                afterMealConfirmedByAdmin: isAfterMeal ? Boolean(r.afterMealConfirmedByAdmin) : false,
+                afterMealClockSkewMinutes: isAfterMeal && r.afterMealClockSkewMinutes !== undefined ? r.afterMealClockSkewMinutes : null,
                 isSkippedMeal: Boolean(r.isSkippedMeal),
                 skipReportNote: r.skipReportNote || "",
                 mealInfo: getMealTypeInfo(r.mealType),

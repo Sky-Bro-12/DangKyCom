@@ -37,6 +37,100 @@ service cloud.firestore {
         (memberDoc(authMemberId()).data.role in ['Cha', 'Cha/Thầy', 'Cha/thay', 'Cha/Thay', 'priest', 'Priest']);
     }
 
+    // Kiểm tra thời gian theo giờ chuẩn máy chủ Google (UTC+7 Việt Nam) để chống chỉnh giờ trên thiết bị
+    function vnNow() {
+      return request.time + duration.value(7, 'h');
+    }
+
+    function vnTodayDate() {
+      return vnNow().date();
+    }
+
+    function vnNowMinutes() {
+      return vnNow().hours() * 60 + vnNow().minutes();
+    }
+
+    function mealDateTimestamp(dateStr) {
+      return timestamp.date(
+        int(dateStr.split('-')[0]),
+        int(dateStr.split('-')[1]),
+        int(dateStr.split('-')[2])
+      );
+    }
+
+    function configTimeStr(sectionName, mealKey) {
+      return (
+        exists(/databases/$(database)/documents/app_cache/meal_deadlines) &&
+        get(/databases/$(database)/documents/app_cache/meal_deadlines).data.get(sectionName, null) is map
+      )
+        ? get(/databases/$(database)/documents/app_cache/meal_deadlines).data[sectionName].get(mealKey, '')
+        : '';
+    }
+
+    function parseHHMM(raw, fallbackMinutes) {
+      return (raw is string && raw.matches('^[0-9]{1,2}:[0-9]{2}$'))
+        ? (int(raw.split(':')[0]) * 60 + int(raw.split(':')[1]))
+        : fallbackMinutes;
+    }
+
+    function mealDeadlineMinutes(mealType) {
+      return mealType == 0
+        ? parseHHMM(configTimeStr('deadlines', '0'), 270)
+        : (mealType == 1
+          ? parseHHMM(configTimeStr('deadlines', '1'), 540)
+          : parseHHMM(configTimeStr('deadlines', '2'), 900));
+    }
+
+    function mealStartMinutes(mealType) {
+      return mealType == 0
+        ? parseHHMM(configTimeStr('mealTimes', '0'), 390)
+        : (mealType == 1
+          ? parseHHMM(configTimeStr('mealTimes', '1'), 660)
+          : parseHHMM(configTimeStr('mealTimes', '2'), 1020));
+    }
+
+    function memberRegLockMinutes(mealType) {
+      return isPriestRole() ? mealStartMinutes(mealType) : mealDeadlineMinutes(mealType);
+    }
+
+    function canMemberModifyMealStatus(mealDate, mealType) {
+      return mealDateTimestamp(mealDate) > vnTodayDate() || (
+        mealDateTimestamp(mealDate) == vnTodayDate() &&
+        vnNowMinutes() < memberRegLockMinutes(mealType)
+      );
+    }
+
+    function canMemberConfirmAfterMeal(mealDate, mealType) {
+      return mealDateTimestamp(mealDate) < vnTodayDate() || (
+        mealDateTimestamp(mealDate) == vnTodayDate() &&
+        vnNowMinutes() >= mealStartMinutes(mealType)
+      );
+    }
+
+    function isAfterMealConfirmOnlyUpdate() {
+      return resource.data.status == 2 &&
+        request.resource.data.status == 2 &&
+        request.resource.data.memberId == resource.data.memberId &&
+        request.resource.data.mealDate == resource.data.mealDate &&
+        request.resource.data.mealType == resource.data.mealType &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'afterMealConfirmed',
+          'afterMealConfirmedAt',
+          'afterMealConfirmedBy',
+          'afterMealConfirmedByAdmin',
+          'afterMealDeviceTime',
+          'afterMealClockSkewMinutes',
+          'afterMealLastConfirmedAt',
+          'afterMealLastConfirmedBy',
+          'afterMealLastRevertedAt',
+          'afterMealLastRevertedBy'
+        ]) &&
+        (
+          request.resource.data.get('afterMealConfirmed', false) == false ||
+          canMemberConfirmAfterMeal(request.resource.data.mealDate, request.resource.data.mealType)
+        );
+    }
+
     function canAccessChatRoom(roomId) {
       return isAdmin() || (
         isProvisionedUser() &&
@@ -82,6 +176,7 @@ service cloud.firestore {
     }
 
     // Đăng ký cơm: trang QR công khai chỉ được đọc; ghi/sửa chỉ dành cho Admin hoặc chính thành viên đang hoạt động
+    // Chặn tuyệt đối theo giờ máy chủ (request.time) nếu chưa tới giờ ăn (khi đánh Đã ăn) hoặc đã quá giờ khóa đăng ký
     match /registrations/{regDocId} {
       allow read: if true;
       allow create: if isAdmin() || (
@@ -90,9 +185,15 @@ service cloud.firestore {
         isActiveMember(authMemberId()) &&
         request.resource.data.memberId == authMemberId() &&
         request.resource.data.mealDate is string &&
-        request.resource.data.mealDate.size() == 10 &&
+        request.resource.data.mealDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         request.resource.data.mealType in [0, 1, 2] &&
-        regDocId == (request.resource.data.mealDate + '_' + string(authMemberId()) + '_' + string(request.resource.data.mealType))
+        regDocId == (request.resource.data.mealDate + '_' + string(authMemberId()) + '_' + string(request.resource.data.mealType)) &&
+        (request.resource.data.status != 4 || isPriestRole()) &&
+        canMemberModifyMealStatus(request.resource.data.mealDate, request.resource.data.mealType) &&
+        (
+          request.resource.data.get('afterMealConfirmed', false) == false ||
+          (request.resource.data.status == 2 && canMemberConfirmAfterMeal(request.resource.data.mealDate, request.resource.data.mealType))
+        )
       );
       allow update: if isAdmin() || (
         isProvisionedUser() &&
@@ -101,9 +202,20 @@ service cloud.firestore {
         resource.data.memberId == authMemberId() &&
         request.resource.data.memberId == authMemberId() &&
         request.resource.data.mealDate is string &&
-        request.resource.data.mealDate.size() == 10 &&
+        request.resource.data.mealDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         request.resource.data.mealType in [0, 1, 2] &&
-        regDocId == (request.resource.data.mealDate + '_' + string(authMemberId()) + '_' + string(request.resource.data.mealType))
+        regDocId == (request.resource.data.mealDate + '_' + string(authMemberId()) + '_' + string(request.resource.data.mealType)) &&
+        (
+          isAfterMealConfirmOnlyUpdate() ||
+          (
+            (request.resource.data.status != 4 || isPriestRole()) &&
+            canMemberModifyMealStatus(request.resource.data.mealDate, request.resource.data.mealType) &&
+            (
+              request.resource.data.get('afterMealConfirmed', false) == false ||
+              (request.resource.data.status == 2 && canMemberConfirmAfterMeal(request.resource.data.mealDate, request.resource.data.mealType))
+            )
+          )
+        )
       );
       allow delete: if isAdmin();
     }

@@ -100,6 +100,17 @@ main {
     white-space: nowrap !important;
 }
 
+#loginUsername,
+#loginPassword,
+#newMemberUsername,
+#newMemberPassword,
+#editMemberUsername,
+#editMemberPassword,
+.admin-members-table code {
+    text-transform: none !important;
+    font-variant: normal !important;
+}
+
 .admin-members-table code {
     font-size: 0.82rem;
     white-space: nowrap !important;

@@ -32,6 +32,14 @@ const AdminService = {
                     status: status,
                     afterMealConfirmed: isAfterMeal ? Boolean(reg && reg.afterMealConfirmed) : false,
                     afterMealConfirmedAt: isAfterMeal && reg ? (reg.afterMealConfirmedAt || null) : null,
+                    afterMealConfirmedBy: isAfterMeal && reg ? (reg.afterMealConfirmedBy || null) : null,
+                    afterMealConfirmedByAdmin: isAfterMeal && reg ? Boolean(reg.afterMealConfirmedByAdmin) : false,
+                    afterMealDeviceTime: isAfterMeal && reg ? (reg.afterMealDeviceTime || null) : null,
+                    afterMealClockSkewMinutes: isAfterMeal && reg && reg.afterMealClockSkewMinutes !== undefined ? reg.afterMealClockSkewMinutes : null,
+                    afterMealLastConfirmedAt: isAfterMeal && reg ? (reg.afterMealLastConfirmedAt || null) : null,
+                    afterMealLastConfirmedBy: isAfterMeal && reg ? (reg.afterMealLastConfirmedBy || null) : null,
+                    afterMealLastRevertedAt: isAfterMeal && reg ? (reg.afterMealLastRevertedAt || null) : null,
+                    afterMealLastRevertedBy: isAfterMeal && reg ? (reg.afterMealLastRevertedBy || null) : null,
                     isSkippedMeal: Boolean(reg && reg.isSkippedMeal),
                     skipReportNote: reg && reg.skipReportNote ? reg.skipReportNote : "",
                     registeredAt: reg ? reg.registeredAt : null,
@@ -136,6 +144,10 @@ const AdminService = {
             existing.isOverride = true;
             existing.afterMealConfirmed = keepConfirmed ? Boolean(existing.afterMealConfirmed) : false;
             existing.afterMealConfirmedAt = keepConfirmed ? (existing.afterMealConfirmedAt || null) : null;
+            existing.afterMealConfirmedBy = keepConfirmed ? (existing.afterMealConfirmedBy || null) : null;
+            existing.afterMealConfirmedByAdmin = keepConfirmed ? Boolean(existing.afterMealConfirmedByAdmin) : false;
+            existing.afterMealDeviceTime = keepConfirmed ? (existing.afterMealDeviceTime || null) : null;
+            existing.afterMealClockSkewMinutes = keepConfirmed && existing.afterMealClockSkewMinutes !== undefined ? existing.afterMealClockSkewMinutes : null;
             existing.lateReason = cleanReason;
             updatedRegRecord = existing;
         } else {
@@ -153,6 +165,10 @@ const AdminService = {
                 isOverride: true,
                 afterMealConfirmed: false,
                 afterMealConfirmedAt: null,
+                afterMealConfirmedBy: null,
+                afterMealConfirmedByAdmin: false,
+                afterMealDeviceTime: null,
+                afterMealClockSkewMinutes: null,
                 lateReason: cleanReason
             };
             allRegistrations.push(updatedRegRecord);
@@ -336,6 +352,8 @@ const AdminService = {
                 mealStatus: st,
                 afterMealConfirmed: st === CONFIG.MEAL_STATUS.AFTER_MEAL.id ? Boolean(reg && reg.afterMealConfirmed) : false,
                 afterMealConfirmedAt: st === CONFIG.MEAL_STATUS.AFTER_MEAL.id && reg ? (reg.afterMealConfirmedAt || null) : null,
+                afterMealConfirmedBy: st === CONFIG.MEAL_STATUS.AFTER_MEAL.id && reg ? (reg.afterMealConfirmedBy || null) : null,
+                afterMealConfirmedByAdmin: st === CONFIG.MEAL_STATUS.AFTER_MEAL.id && reg ? Boolean(reg.afterMealConfirmedByAdmin) : false,
                 statusInfo: getMealStatusInfo(st)
             };
         });

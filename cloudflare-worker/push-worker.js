@@ -17,7 +17,8 @@ const DEFAULT_ADMIN_EMAIL = "admin@dangkycom.local";
 const CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization"
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Expose-Headers": "Date"
 };
 
 function jsonResponse(data, status = 200) {
@@ -278,6 +279,7 @@ export default {
             return jsonResponse({
                 ok: true,
                 service: "dangkycom-web-push",
+                serverTimeMs: Date.now(),
                 configured: Boolean(env.PUSH_SUBS && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_JWK)
             });
         }

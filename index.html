@@ -18,7 +18,7 @@
     <!-- Bootstrap 5 CSS -->
     <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css">
     <!-- Custom Style -->
-    <link rel="stylesheet" href="css/style.css?v=20261222-1">
+    <link rel="stylesheet" href="css/style.css?v=20261227-1">
 </head>
 
 <body>
@@ -125,13 +125,26 @@
                                 <div id="loginErrorAlert" class="alert alert-danger fw-bold d-none mb-3" role="alert"></div>
                                 <div class="mb-3">
                                     <label class="form-label fw-bold">Tên tài khoản</label>
-                                    <input type="text" id="loginUsername" class="form-control"
+                                    <input type="text" id="loginUsername" class="form-control notranslate" translate="no"
+                                        autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
                                         placeholder="Nhập tên tài khoản" required autofocus>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label fw-bold">Mật khẩu</label>
-                                    <input type="password" id="loginPassword" class="form-control"
-                                        placeholder="Nhập mật khẩu" required>
+                                    <div class="input-group notranslate" translate="no">
+                                        <input type="password" id="loginPassword" class="form-control notranslate" translate="no"
+                                            autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"
+                                            onpaste="App.handlePasswordPaste(event)"
+                                            placeholder="Nhập mật khẩu" required>
+                                        <button class="btn btn-outline-secondary" type="button" id="pasteLoginPasswordBtn"
+                                            onclick="App.pasteLoginPasswordFromClipboard()" title="Dán mật khẩu từ bộ nhớ tạm">
+                                            📋 Dán
+                                        </button>
+                                        <button class="btn btn-outline-secondary" type="button" id="toggleLoginPasswordBtn"
+                                            onclick="App.toggleLoginPasswordVisibility()" title="Hiện / Ẩn mật khẩu">
+                                            👁️
+                                        </button>
+                                    </div>
                                 </div>
                                 <button type="submit" class="btn btn-success w-100 py-2 fw-bold shadow-sm">
                                     ĐĂNG NHẬP
@@ -1014,13 +1027,16 @@
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label fw-bold small text-secondary">Tên tài khoản</label>
-                                    <input type="text" id="newMemberUsername" class="form-control"
+                                    <input type="text" id="newMemberUsername" class="form-control notranslate" translate="no"
+                                        autocapitalize="none" autocorrect="off" spellcheck="false"
                                         placeholder="Ví dụ: JosAnh">
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label fw-bold small text-secondary">Mật khẩu</label>
-                                    <div class="input-group">
-                                        <input type="text" id="newMemberPassword" class="form-control font-monospace"
+                                    <div class="input-group notranslate" translate="no">
+                                        <input type="text" id="newMemberPassword" class="form-control font-monospace notranslate" translate="no"
+                                            autocapitalize="none" autocorrect="off" spellcheck="false"
+                                            onpaste="App.handlePasswordPaste(event)"
                                             placeholder="Mặc định: Member@12345" value="Member@12345">
                                         <button class="btn btn-outline-secondary" type="button" onclick="App.generateRandomPassword('newMemberPassword')" title="Tạo mật khẩu ngẫu nhiên">
                                             🎲
@@ -1627,13 +1643,16 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label fw-bold small text-secondary">Tên tài khoản</label>
-                                <input type="text" id="editMemberUsername" class="form-control"
+                                <input type="text" id="editMemberUsername" class="form-control notranslate" translate="no"
+                                    autocapitalize="none" autocorrect="off" spellcheck="false"
                                     placeholder="Tên đăng nhập">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label fw-bold small text-secondary">Mật khẩu</label>
-                                <div class="input-group">
-                                    <input type="text" id="editMemberPassword" class="form-control font-monospace"
+                                <div class="input-group notranslate" translate="no">
+                                    <input type="text" id="editMemberPassword" class="form-control font-monospace notranslate" translate="no"
+                                        autocapitalize="none" autocorrect="off" spellcheck="false"
+                                        onpaste="App.handlePasswordPaste(event)"
                                         placeholder="Mật khẩu">
                                     <button class="btn btn-outline-secondary" type="button" onclick="App.generateRandomPassword('editMemberPassword')" title="Tạo mật khẩu ngẫu nhiên">
                                         🎲
@@ -1779,18 +1798,18 @@
 
     <script src="lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="lib/qrcode.min.js"></script>
-    <script src="js/config.js?v=20261222-1"></script>
-    <script src="js/firebase-config.js?v=20261222-1"></script>
-    <script src="js/timeSimulator.js?v=20261222-1"></script>
-    <script src="js/db.js?v=20261222-1"></script>
-    <script src="js/auth.js?v=20261222-1"></script>
-    <script src="js/notificationService.js?v=20261222-1"></script>
-    <script src="js/mealService.js?v=20261222-1"></script>
-    <script src="js/adminService.js?v=20261222-1"></script>
-    <script src="js/memberService.js?v=20261222-1"></script>
-    <script src="js/chatService.js?v=20261222-1"></script>
-    <script src="js/scheduler.js?v=20261222-1"></script>
-    <script src="js/app.js?v=20261222-1"></script>
+    <script src="js/config.js?v=20261227-1"></script>
+    <script src="js/firebase-config.js?v=20261227-1"></script>
+    <script src="js/timeSimulator.js?v=20261227-1"></script>
+    <script src="js/db.js?v=20261227-1"></script>
+    <script src="js/auth.js?v=20261227-1"></script>
+    <script src="js/notificationService.js?v=20261227-1"></script>
+    <script src="js/mealService.js?v=20261227-1"></script>
+    <script src="js/adminService.js?v=20261227-1"></script>
+    <script src="js/memberService.js?v=20261227-1"></script>
+    <script src="js/chatService.js?v=20261227-1"></script>
+    <script src="js/scheduler.js?v=20261227-1"></script>
+    <script src="js/app.js?v=20261227-1"></script>
 </body>
 
 </html>
