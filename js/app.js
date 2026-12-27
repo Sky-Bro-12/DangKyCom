@@ -3523,13 +3523,10 @@ renderAdminMembers() {
         passColHeader.classList.toggle("is-expanded", hasAnyPassRevealed);
     }
 
-    const nameThresholds = [[32, "0.70rem"], [27, "0.76rem"], [22, "0.82rem"]];
-
     tbody.innerHTML = members.map(m => {
         const memberIdNum = Number(m.id);
         const isUserRevealed = Boolean(revealedKeys.has(`user_${memberIdNum}`));
         const isPassRevealed = Boolean(revealedKeys.has(`pass_${memberIdNum}`));
-        const nameStyle = getAutoShrinkStyle(m.fullName, nameThresholds);
         const passStyle = getAutoShrinkStyle(m.password, [[24, "0.60rem"], [18, "0.65rem"], [13, "0.69rem"]]);
         const userCellHtml = m.hasAccount
             ? (isUserRevealed
@@ -3547,7 +3544,7 @@ renderAdminMembers() {
                     <span class="badge bg-light text-dark border fw-bold">#${m.code || m.id}</span>
                 </td>
                 <td class="text-start admin-members-name-cell">
-                    <span class="fw-bold text-dark member-full-name"${nameStyle}>${this.escapeHtml(m.fullName)}</span>
+                    <span class="fw-bold text-dark member-full-name">${this.escapeHtml(m.fullName)}</span>
                 </td>
                 <td class="text-center admin-members-nick-cell">
                     ${m.nickname ? `<span class="badge bg-info bg-opacity-10 text-dark border border-info">${this.escapeHtml(m.nickname)}</span>` : `<span class="text-muted">-</span>`}

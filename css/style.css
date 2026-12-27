@@ -103,12 +103,12 @@ main {
 }
 
 .admin-members-table th.admin-members-name-col {
-    min-width: 215px;
+    min-width: 245px;
     width: auto;
 }
 
 .admin-members-table td.admin-members-name-cell .member-full-name {
-    font-size: 0.88rem;
+    font-size: 0.95rem;
     letter-spacing: -0.01em;
 }
 
