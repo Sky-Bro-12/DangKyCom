@@ -136,13 +136,12 @@
                                             autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"
                                             onpaste="App.handlePasswordPaste(event)"
                                             placeholder="Nhập mật khẩu" required>
-                                        <button class="btn btn-outline-secondary" type="button" id="pasteLoginPasswordBtn"
-                                            onclick="App.pasteLoginPasswordFromClipboard()" title="Dán mật khẩu từ bộ nhớ tạm">
-                                            📋 Dán
-                                        </button>
-                                        <button class="btn btn-outline-secondary" type="button" id="toggleLoginPasswordBtn"
-                                            onclick="App.toggleLoginPasswordVisibility()" title="Hiện / Ẩn mật khẩu">
-                                            👁️
+                                        <button class="btn btn-outline-secondary d-flex align-items-center justify-content-center" type="button" id="toggleLoginPasswordBtn"
+                                            onclick="App.toggleLoginPasswordVisibility()" title="Hiện mật khẩu" aria-label="Hiện mật khẩu">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/>
+                                                <circle cx="12" cy="12" r="3"/>
+                                            </svg>
                                         </button>
                                     </div>
                                 </div>
@@ -1809,7 +1808,7 @@
     <script src="js/memberService.js?v=20261227-1"></script>
     <script src="js/chatService.js?v=20261227-1"></script>
     <script src="js/scheduler.js?v=20261227-1"></script>
-    <script src="js/app.js?v=20261227-1"></script>
+    <script src="js/app.js?v=20261227-2"></script>
 </body>
 
 </html>

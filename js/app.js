@@ -582,7 +582,11 @@ const App = {
         const passInputEl = document.getElementById("loginPassword");
         const toggleBtnEl = document.getElementById("toggleLoginPasswordBtn");
         if (passInputEl) passInputEl.type = "password";
-        if (toggleBtnEl) toggleBtnEl.textContent = "👁️";
+        if (toggleBtnEl) {
+            toggleBtnEl.innerHTML = this.getPasswordEyeIconSvg(false);
+            toggleBtnEl.title = "Hiện mật khẩu";
+            toggleBtnEl.setAttribute("aria-label", "Hiện mật khẩu");
+        }
 
         form.onsubmit = async (e) => {
             e.preventDefault();
@@ -3731,38 +3735,24 @@ async handleSaveOwnNickname() {
     }
 },
 
+getPasswordEyeIconSvg(isClosed) {
+    if (isClosed) {
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10c2.5 3.8 5.5 5.5 9 5.5s6.5-1.7 9-5.5"/><path d="M12 15.5v3.5"/><path d="M7.5 14.5l-2 3"/><path d="M16.5 14.5l2 3"/></svg>`;
+    }
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>`;
+},
+
 toggleLoginPasswordVisibility() {
     const input = document.getElementById("loginPassword");
     const btn = document.getElementById("toggleLoginPasswordBtn");
     if (!input) return;
-    const isHidden = input.type === "password";
-    input.type = isHidden ? "text" : "password";
+    const willShow = input.type === "password";
+    input.type = willShow ? "text" : "password";
     if (btn) {
-        btn.textContent = isHidden ? "🙈" : "👁️";
-    }
-},
-
-async pasteLoginPasswordFromClipboard() {
-    const input = document.getElementById("loginPassword");
-    if (!input) return;
-    if (!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
-        input.focus();
-        this.showToast("Trình duyệt không hỗ trợ đọc tự động, bạn bấm giữ ô mật khẩu hoặc nhấn Ctrl+V để dán nhé!", "info");
-        return;
-    }
-    try {
-        const raw = await navigator.clipboard.readText();
-        const cleaned = String(raw || "").replace(/[\r\n]+/g, "").trim();
-        if (!cleaned) {
-            this.showToast("Bộ nhớ tạm đang trống, chưa có mật khẩu nào được sao chép!", "warning");
-            return;
-        }
-        input.value = cleaned;
-        input.focus();
-        this.showToast("📋 Đã dán nguyên vẹn mật khẩu!", "success");
-    } catch (e) {
-        input.focus();
-        this.showToast("Trình duyệt chưa cấp quyền đọc clipboard. Hãy bấm vào ô mật khẩu và nhấn Ctrl+V (hoặc Dán)!", "warning");
+        btn.innerHTML = this.getPasswordEyeIconSvg(willShow);
+        const label = willShow ? "Ẩn mật khẩu" : "Hiện mật khẩu";
+        btn.title = label;
+        btn.setAttribute("aria-label", label);
     }
 },
 
