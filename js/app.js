@@ -3523,17 +3523,17 @@ renderAdminMembers() {
         passColHeader.classList.toggle("is-expanded", hasAnyPassRevealed);
     }
 
-    const nameThresholds = [[38, "0.82rem"], [33, "0.88rem"], [28, "0.93rem"]];
+    const nameThresholds = [[34, "0.74rem"], [29, "0.80rem"], [24, "0.85rem"]];
 
     tbody.innerHTML = members.map(m => {
         const memberIdNum = Number(m.id);
         const isUserRevealed = Boolean(revealedKeys.has(`user_${memberIdNum}`));
         const isPassRevealed = Boolean(revealedKeys.has(`pass_${memberIdNum}`));
         const nameStyle = getAutoShrinkStyle(m.fullName, nameThresholds);
-        const nickStyle = getAutoShrinkStyle(m.nickname, [[16, "0.58rem"], [11, "0.63rem"]]);
-        const deptStyle = getAutoShrinkStyle(m.department, [[14, "0.58rem"], [10, "0.63rem"]]);
-        const userStyle = getAutoShrinkStyle(m.userName, [[24, "0.60rem"], [18, "0.65rem"], [13, "0.68rem"]]);
-        const passStyle = getAutoShrinkStyle(m.password, [[24, "0.60rem"], [18, "0.65rem"], [13, "0.68rem"]]);
+        const nickStyle = getAutoShrinkStyle(m.nickname, [[16, "0.62rem"], [11, "0.67rem"]]);
+        const deptStyle = getAutoShrinkStyle(m.department, [[15, "0.62rem"], [11, "0.67rem"]]);
+        const userStyle = getAutoShrinkStyle(m.userName, [[24, "0.62rem"], [18, "0.67rem"], [13, "0.71rem"]]);
+        const passStyle = getAutoShrinkStyle(m.password, [[24, "0.62rem"], [18, "0.67rem"], [13, "0.71rem"]]);
         const userCellHtml = m.hasAccount
             ? (isUserRevealed
                 ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="fw-bold text-primary notranslate" translate="no"${userStyle}>${this.escapeHtml(m.userName)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Ẩn tên tài khoản" aria-label="Ẩn tên tài khoản">${this.getPasswordEyeIconSvg(true, 13)}</button></span>`
