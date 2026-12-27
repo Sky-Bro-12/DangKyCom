@@ -3514,7 +3514,7 @@ renderAdminMembers() {
     const userColHeader = document.getElementById("adminMembersUserColHeader");
     const passColHeader = document.getElementById("adminMembersPassColHeader");
     if (nameColHeader) {
-        nameColHeader.classList.toggle("is-compact", hasAnyUserRevealed && hasAnyPassRevealed);
+        nameColHeader.classList.remove("is-compact");
     }
     if (userColHeader) {
         userColHeader.classList.toggle("is-expanded", hasAnyUserRevealed);
@@ -3523,9 +3523,7 @@ renderAdminMembers() {
         passColHeader.classList.toggle("is-expanded", hasAnyPassRevealed);
     }
 
-    const nameThresholds = (hasAnyUserRevealed && hasAnyPassRevealed)
-        ? [[34, "0.74rem"], [29, "0.82rem"], [24, "0.88rem"]]
-        : [[38, "0.82rem"], [33, "0.88rem"], [28, "0.93rem"]];
+    const nameThresholds = [[38, "0.82rem"], [33, "0.88rem"], [28, "0.93rem"]];
 
     tbody.innerHTML = members.map(m => {
         const memberIdNum = Number(m.id);
@@ -3534,17 +3532,17 @@ renderAdminMembers() {
         const nameStyle = getAutoShrinkStyle(m.fullName, nameThresholds);
         const nickStyle = getAutoShrinkStyle(m.nickname, [[18, "0.64rem"], [13, "0.70rem"]]);
         const deptStyle = getAutoShrinkStyle(m.department, [[16, "0.64rem"], [12, "0.70rem"]]);
-        const userStyle = getAutoShrinkStyle(m.userName, [[26, "0.68rem"], [20, "0.74rem"]]);
-        const passStyle = getAutoShrinkStyle(m.password, [[24, "0.68rem"], [19, "0.74rem"]]);
+        const userStyle = getAutoShrinkStyle(m.userName, [[24, "0.60rem"], [18, "0.65rem"], [13, "0.68rem"]]);
+        const passStyle = getAutoShrinkStyle(m.password, [[24, "0.60rem"], [18, "0.65rem"], [13, "0.68rem"]]);
         const userCellHtml = m.hasAccount
             ? (isUserRevealed
-                ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="fw-bold text-primary notranslate" translate="no"${userStyle}>${this.escapeHtml(m.userName)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Ẩn tên tài khoản" aria-label="Ẩn tên tài khoản">${this.getPasswordEyeIconSvg(true, 14)}</button></span>`
-                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace cred-mask-dots">••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Bấm để xem tên tài khoản" aria-label="Xem tên tài khoản">${this.getPasswordEyeIconSvg(false, 14)}</button></span>`)
+                ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="fw-bold text-primary notranslate" translate="no"${userStyle}>${this.escapeHtml(m.userName)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Ẩn tên tài khoản" aria-label="Ẩn tên tài khoản">${this.getPasswordEyeIconSvg(true, 13)}</button></span>`
+                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace cred-mask-dots">••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Bấm để xem tên tài khoản" aria-label="Xem tên tài khoản">${this.getPasswordEyeIconSvg(false, 13)}</button></span>`)
             : '<span class="badge bg-secondary">Chưa cấp</span>';
         const passCellHtml = m.password
             ? (isPassRevealed
-                ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="text-secondary notranslate" translate="no"${passStyle}>${this.escapeHtml(m.password)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Ẩn mật khẩu" aria-label="Ẩn mật khẩu">${this.getPasswordEyeIconSvg(true, 14)}</button><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 0.72rem; line-height: 1.2;" onclick="App.copyMemberPassword(${memberIdNum})" title="Sao chép chính xác mật khẩu gốc">📋</button></span>`
-                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace cred-mask-dots">••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Bấm để xem mật khẩu" aria-label="Xem mật khẩu">${this.getPasswordEyeIconSvg(false, 14)}</button></span>`)
+                ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="text-secondary notranslate" translate="no"${passStyle}>${this.escapeHtml(m.password)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Ẩn mật khẩu" aria-label="Ẩn mật khẩu">${this.getPasswordEyeIconSvg(true, 13)}</button><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 0.68rem; line-height: 1.2;" onclick="App.copyMemberPassword(${memberIdNum})" title="Sao chép chính xác mật khẩu gốc">📋</button></span>`
+                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace cred-mask-dots">••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Bấm để xem mật khẩu" aria-label="Xem mật khẩu">${this.getPasswordEyeIconSvg(false, 13)}</button></span>`)
             : '<span class="text-muted small">Chưa có</span>';
         return `
             <tr>
@@ -3563,15 +3561,15 @@ renderAdminMembers() {
                 <td class="text-center">
                     ${m.department ? `<span class="badge bg-light text-dark border"${deptStyle}>${this.escapeHtml(m.department)}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
-                <td>${userCellHtml}</td>
-                <td>${passCellHtml}</td>
-                <td>
+                <td class="admin-members-cred-cell">${userCellHtml}</td>
+                <td class="admin-members-cred-cell">${passCellHtml}</td>
+                <td class="admin-members-status-cell">
                     ${m.isActive
             ? '<span class="badge bg-success">Đang hoạt động</span>'
             : '<span class="badge bg-danger">Đã khóa</span>'}
                 </td>
-                <td>
-                    <div class="d-flex justify-content-center gap-1 member-actions-wrap">
+                <td class="admin-members-actions-cell">
+                    <div class="d-flex justify-content-center member-actions-wrap">
                         <button class="btn btn-sm btn-outline-primary"
                                 onclick="App.showEditMemberModal(${m.id})" title="Chỉnh sửa thông tin thành viên (Họ tên, Vai trò, Phòng/Tổ, Tài khoản, Mật khẩu)">
                             ✏️ Sửa

@@ -98,27 +98,46 @@ main {
     min-width: 260px;
 }
 
-.admin-members-table th.admin-members-name-col.is-compact {
-    min-width: 190px;
-}
-
 .admin-members-table td.admin-members-name-cell .member-full-name {
     font-size: 0.98rem;
     letter-spacing: -0.01em;
 }
 
 .admin-members-table th.admin-members-cred-col {
-    width: 102px;
-    min-width: 96px;
+    width: 96px;
+    min-width: 92px;
 }
 
 .admin-members-table th.admin-members-cred-col.is-expanded {
     width: auto;
-    min-width: 180px;
+    min-width: 170px;
+}
+
+.admin-members-table td.admin-members-cred-cell code {
+    font-size: 0.71rem;
+}
+
+.admin-members-table th.admin-members-status-col,
+.admin-members-table td.admin-members-status-cell {
+    padding-left: 0.2rem;
+    padding-right: 0.2rem;
+    width: 86px;
+}
+
+.admin-members-table td.admin-members-status-cell .badge {
+    font-size: 0.68rem;
+    padding: 0.2em 0.36em;
+}
+
+.admin-members-table th.admin-members-actions-col,
+.admin-members-table td.admin-members-actions-cell {
+    padding-left: 0.2rem;
+    padding-right: 0.2rem;
+    width: 132px;
 }
 
 .admin-members-table .cred-mask-dots {
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     letter-spacing: 0.5px;
 }
 
@@ -149,9 +168,13 @@ main {
     white-space: nowrap !important;
 }
 
+.admin-members-table .member-actions-wrap {
+    gap: 0.18rem !important;
+}
+
 .admin-members-table .member-actions-wrap .btn {
-    font-size: 0.76rem;
-    padding: 0.2rem 0.42rem;
+    font-size: 0.69rem;
+    padding: 0.15rem 0.32rem;
 }
 
 /* Hiển thị thống nhất định dạng ngày dd/mm/yyyy cho mọi ô chọn ngày */
