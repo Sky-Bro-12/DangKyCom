@@ -3507,11 +3507,31 @@ renderAdminMembers() {
         return "";
     };
 
+    const revealedKeys = this.revealedMemberCredentialKeys || new Set();
+    const hasAnyUserRevealed = members.some(m => revealedKeys.has(`user_${Number(m.id)}`));
+    const hasAnyPassRevealed = members.some(m => revealedKeys.has(`pass_${Number(m.id)}`));
+    const nameColHeader = document.getElementById("adminMembersNameColHeader");
+    const userColHeader = document.getElementById("adminMembersUserColHeader");
+    const passColHeader = document.getElementById("adminMembersPassColHeader");
+    if (nameColHeader) {
+        nameColHeader.classList.toggle("is-compact", hasAnyUserRevealed && hasAnyPassRevealed);
+    }
+    if (userColHeader) {
+        userColHeader.classList.toggle("is-expanded", hasAnyUserRevealed);
+    }
+    if (passColHeader) {
+        passColHeader.classList.toggle("is-expanded", hasAnyPassRevealed);
+    }
+
+    const nameThresholds = (hasAnyUserRevealed && hasAnyPassRevealed)
+        ? [[34, "0.74rem"], [29, "0.82rem"], [24, "0.88rem"]]
+        : [[38, "0.82rem"], [33, "0.88rem"], [28, "0.93rem"]];
+
     tbody.innerHTML = members.map(m => {
         const memberIdNum = Number(m.id);
-        const isUserRevealed = Boolean(this.revealedMemberCredentialKeys && this.revealedMemberCredentialKeys.has(`user_${memberIdNum}`));
-        const isPassRevealed = Boolean(this.revealedMemberCredentialKeys && this.revealedMemberCredentialKeys.has(`pass_${memberIdNum}`));
-        const nameStyle = getAutoShrinkStyle(m.fullName, [[32, "0.66rem"], [27, "0.72rem"], [22, "0.78rem"]]);
+        const isUserRevealed = Boolean(revealedKeys.has(`user_${memberIdNum}`));
+        const isPassRevealed = Boolean(revealedKeys.has(`pass_${memberIdNum}`));
+        const nameStyle = getAutoShrinkStyle(m.fullName, nameThresholds);
         const nickStyle = getAutoShrinkStyle(m.nickname, [[18, "0.64rem"], [13, "0.70rem"]]);
         const deptStyle = getAutoShrinkStyle(m.department, [[16, "0.64rem"], [12, "0.70rem"]]);
         const userStyle = getAutoShrinkStyle(m.userName, [[26, "0.68rem"], [20, "0.74rem"]]);
@@ -3519,20 +3539,20 @@ renderAdminMembers() {
         const userCellHtml = m.hasAccount
             ? (isUserRevealed
                 ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="fw-bold text-primary notranslate" translate="no"${userStyle}>${this.escapeHtml(m.userName)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Ẩn tên tài khoản" aria-label="Ẩn tên tài khoản">${this.getPasswordEyeIconSvg(true, 14)}</button></span>`
-                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace" style="letter-spacing: 1px;">••••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Bấm để xem tên tài khoản" aria-label="Xem tên tài khoản">${this.getPasswordEyeIconSvg(false, 14)}</button></span>`)
+                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace cred-mask-dots">••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Bấm để xem tên tài khoản" aria-label="Xem tên tài khoản">${this.getPasswordEyeIconSvg(false, 14)}</button></span>`)
             : '<span class="badge bg-secondary">Chưa cấp</span>';
         const passCellHtml = m.password
             ? (isPassRevealed
                 ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="text-secondary notranslate" translate="no"${passStyle}>${this.escapeHtml(m.password)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Ẩn mật khẩu" aria-label="Ẩn mật khẩu">${this.getPasswordEyeIconSvg(true, 14)}</button><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 0.72rem; line-height: 1.2;" onclick="App.copyMemberPassword(${memberIdNum})" title="Sao chép chính xác mật khẩu gốc">📋</button></span>`
-                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace" style="letter-spacing: 1px;">••••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Bấm để xem mật khẩu" aria-label="Xem mật khẩu">${this.getPasswordEyeIconSvg(false, 14)}</button></span>`)
+                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace cred-mask-dots">••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Bấm để xem mật khẩu" aria-label="Xem mật khẩu">${this.getPasswordEyeIconSvg(false, 14)}</button></span>`)
             : '<span class="text-muted small">Chưa có</span>';
         return `
             <tr>
                 <td class="text-center">
                     <span class="badge bg-light text-dark border fw-bold">#${m.code || m.id}</span>
                 </td>
-                <td class="text-start">
-                    <span class="fw-bold text-dark"${nameStyle}>${this.escapeHtml(m.fullName)}</span>
+                <td class="text-start admin-members-name-cell">
+                    <span class="fw-bold text-dark member-full-name"${nameStyle}>${this.escapeHtml(m.fullName)}</span>
                 </td>
                 <td class="text-center">
                     ${m.nickname ? `<span class="badge bg-info bg-opacity-10 text-dark border border-info"${nickStyle}>${this.escapeHtml(m.nickname)}</span>` : `<span class="text-muted small">-</span>`}

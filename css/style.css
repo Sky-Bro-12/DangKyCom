@@ -94,6 +94,34 @@ main {
     white-space: nowrap !important;
 }
 
+.admin-members-table th.admin-members-name-col {
+    min-width: 260px;
+}
+
+.admin-members-table th.admin-members-name-col.is-compact {
+    min-width: 190px;
+}
+
+.admin-members-table td.admin-members-name-cell .member-full-name {
+    font-size: 0.98rem;
+    letter-spacing: -0.01em;
+}
+
+.admin-members-table th.admin-members-cred-col {
+    width: 102px;
+    min-width: 96px;
+}
+
+.admin-members-table th.admin-members-cred-col.is-expanded {
+    width: auto;
+    min-width: 180px;
+}
+
+.admin-members-table .cred-mask-dots {
+    font-size: 0.78rem;
+    letter-spacing: 0.5px;
+}
+
 .admin-members-table .badge {
     font-size: 0.76rem;
     padding: 0.28em 0.48em;
