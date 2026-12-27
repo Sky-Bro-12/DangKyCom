@@ -94,6 +94,13 @@ main {
     white-space: nowrap !important;
 }
 
+.admin-members-table thead th {
+    font-size: 0.90rem;
+    font-weight: 800;
+    padding-top: 0.56rem;
+    padding-bottom: 0.56rem;
+}
+
 .admin-members-table th.admin-members-code-col,
 .admin-members-table td.admin-members-code-cell {
     width: 50px;
