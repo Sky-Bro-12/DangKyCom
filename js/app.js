@@ -31,6 +31,7 @@ const App = {
     pendingDeleteMemberId: null,
     adminMemberSearchName: "",
     adminMemberSearchDept: "",
+    revealedMemberCredentialKeys: new Set(),
     activeChatRoomId: "general",
     chatSyncErrorMessage: "",
     isChatParticipantsOpen: false,
@@ -347,6 +348,10 @@ const App = {
         // Dừng lắng nghe phòng chat nếu rời khỏi chat
         if (viewName !== "chat" && typeof DB !== "undefined" && typeof DB.stopChatRoomSync === "function") {
             DB.stopChatRoomSync();
+        }
+        // Tự ẩn lại tên tài khoản & mật khẩu khi rời trang Quản lý thành viên
+        if (viewName !== "admin-members" && this.revealedMemberCredentialKeys) {
+            this.revealedMemberCredentialKeys.clear();
         }
 
         const mainContainer = document.querySelector("main.container");
@@ -3503,11 +3508,24 @@ renderAdminMembers() {
     };
 
     tbody.innerHTML = members.map(m => {
+        const memberIdNum = Number(m.id);
+        const isUserRevealed = Boolean(this.revealedMemberCredentialKeys && this.revealedMemberCredentialKeys.has(`user_${memberIdNum}`));
+        const isPassRevealed = Boolean(this.revealedMemberCredentialKeys && this.revealedMemberCredentialKeys.has(`pass_${memberIdNum}`));
         const nameStyle = getAutoShrinkStyle(m.fullName, [[32, "0.66rem"], [27, "0.72rem"], [22, "0.78rem"]]);
         const nickStyle = getAutoShrinkStyle(m.nickname, [[18, "0.64rem"], [13, "0.70rem"]]);
         const deptStyle = getAutoShrinkStyle(m.department, [[16, "0.64rem"], [12, "0.70rem"]]);
         const userStyle = getAutoShrinkStyle(m.userName, [[26, "0.68rem"], [20, "0.74rem"]]);
         const passStyle = getAutoShrinkStyle(m.password, [[24, "0.68rem"], [19, "0.74rem"]]);
+        const userCellHtml = m.hasAccount
+            ? (isUserRevealed
+                ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="fw-bold text-primary notranslate" translate="no"${userStyle}>${this.escapeHtml(m.userName)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Ẩn tên tài khoản" aria-label="Ẩn tên tài khoản">${this.getPasswordEyeIconSvg(true, 14)}</button></span>`
+                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace" style="letter-spacing: 1px;">••••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'user')" title="Bấm để xem tên tài khoản" aria-label="Xem tên tài khoản">${this.getPasswordEyeIconSvg(false, 14)}</button></span>`)
+            : '<span class="badge bg-secondary">Chưa cấp</span>';
+        const passCellHtml = m.password
+            ? (isPassRevealed
+                ? `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><code class="text-secondary notranslate" translate="no"${passStyle}>${this.escapeHtml(m.password)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Ẩn mật khẩu" aria-label="Ẩn mật khẩu">${this.getPasswordEyeIconSvg(true, 14)}</button><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 0.72rem; line-height: 1.2;" onclick="App.copyMemberPassword(${memberIdNum})" title="Sao chép chính xác mật khẩu gốc">📋</button></span>`
+                : `<span class="d-inline-flex align-items-center justify-content-center gap-1 flex-nowrap"><span class="text-muted font-monospace" style="letter-spacing: 1px;">••••••••</span><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1 d-inline-flex align-items-center" onclick="App.toggleMemberCredentialField(${memberIdNum}, 'pass')" title="Bấm để xem mật khẩu" aria-label="Xem mật khẩu">${this.getPasswordEyeIconSvg(false, 14)}</button></span>`)
+            : '<span class="text-muted small">Chưa có</span>';
         return `
             <tr>
                 <td class="text-center">
@@ -3525,16 +3543,8 @@ renderAdminMembers() {
                 <td class="text-center">
                     ${m.department ? `<span class="badge bg-light text-dark border"${deptStyle}>${this.escapeHtml(m.department)}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
-                <td>
-                    ${m.hasAccount
-            ? `<code class="fw-bold text-primary notranslate" translate="no"${userStyle}>${this.escapeHtml(m.userName)}</code>`
-            : '<span class="badge bg-secondary">Chưa cấp</span>'}
-                </td>
-                <td>
-                    ${m.password
-            ? `<span class="d-inline-flex align-items-center gap-1 flex-nowrap"><code class="text-secondary notranslate" translate="no"${passStyle}>${this.escapeHtml(m.password)}</code><button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size: 0.72rem; line-height: 1.2;" onclick="App.copyMemberPassword(${Number(m.id)})" title="Sao chép chính xác mật khẩu gốc">📋</button></span>`
-            : '<span class="text-muted small">Chưa có</span>'}
-                </td>
+                <td>${userCellHtml}</td>
+                <td>${passCellHtml}</td>
                 <td>
                     ${m.isActive
             ? '<span class="badge bg-success">Đang hoạt động</span>'
@@ -3765,11 +3775,27 @@ async handleSaveOwnNickname() {
     }
 },
 
-getPasswordEyeIconSvg(isClosed) {
+getPasswordEyeIconSvg(isClosed, size = 18) {
+    const px = Number(size) > 0 ? Number(size) : 18;
     if (isClosed) {
-        return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10c2.5 3.8 5.5 5.5 9 5.5s6.5-1.7 9-5.5"/><path d="M12 15.5v3.5"/><path d="M7.5 14.5l-2 3"/><path d="M16.5 14.5l2 3"/></svg>`;
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10c2.5 3.8 5.5 5.5 9 5.5s6.5-1.7 9-5.5"/><path d="M12 15.5v3.5"/><path d="M7.5 14.5l-2 3"/><path d="M16.5 14.5l2 3"/></svg>`;
     }
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>`;
+},
+
+toggleMemberCredentialField(memberId, field) {
+    const numId = Number(memberId);
+    if (!numId || !["user", "pass"].includes(field)) return;
+    if (!this.revealedMemberCredentialKeys) {
+        this.revealedMemberCredentialKeys = new Set();
+    }
+    const key = `${field}_${numId}`;
+    if (this.revealedMemberCredentialKeys.has(key)) {
+        this.revealedMemberCredentialKeys.delete(key);
+    } else {
+        this.revealedMemberCredentialKeys.add(key);
+    }
+    this.renderAdminMembers();
 },
 
 toggleLoginPasswordVisibility() {
