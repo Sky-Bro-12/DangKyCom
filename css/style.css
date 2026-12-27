@@ -89,105 +89,99 @@ main {
 
 .admin-members-table th,
 .admin-members-table td {
-    padding: 0.48rem 0.35rem;
-    font-size: 0.84rem;
+    padding: 0.46rem 0.34rem;
+    font-size: 0.78rem;
     white-space: nowrap !important;
 }
 
 .admin-members-table th.admin-members-code-col,
 .admin-members-table td.admin-members-code-cell {
-    width: 54px;
-    padding-left: 0.22rem;
-    padding-right: 0.22rem;
-}
-
-.admin-members-table td.admin-members-code-cell .badge {
-    font-size: 0.72rem;
-    padding: 0.21em 0.4em;
+    min-width: 60px;
+    padding-left: 0.28rem;
+    padding-right: 0.28rem;
 }
 
 .admin-members-table th.admin-members-name-col {
-    min-width: 215px;
+    min-width: 185px;
     width: auto;
 }
 
 .admin-members-table td.admin-members-name-cell .member-full-name {
-    font-size: 0.90rem;
+    font-size: 0.88rem;
     letter-spacing: -0.01em;
 }
 
 .admin-members-table th.admin-members-nick-col,
 .admin-members-table td.admin-members-nick-cell {
-    width: 102px;
-    max-width: 120px;
-    padding-left: 0.24rem;
-    padding-right: 0.24rem;
+    min-width: 112px;
+    padding-left: 0.3rem;
+    padding-right: 0.3rem;
 }
 
 .admin-members-table th.admin-members-role-col,
 .admin-members-table td.admin-members-role-cell {
-    width: 86px;
-    padding-left: 0.24rem;
-    padding-right: 0.24rem;
+    min-width: 96px;
+    padding-left: 0.28rem;
+    padding-right: 0.28rem;
 }
 
 .admin-members-table th.admin-members-dept-col,
 .admin-members-table td.admin-members-dept-cell {
-    width: 92px;
-    max-width: 112px;
-    padding-left: 0.24rem;
-    padding-right: 0.24rem;
+    min-width: 104px;
+    padding-left: 0.3rem;
+    padding-right: 0.3rem;
 }
 
+.admin-members-table td.admin-members-code-cell .badge,
 .admin-members-table td.admin-members-nick-cell .badge,
 .admin-members-table td.admin-members-role-cell .badge,
-.admin-members-table td.admin-members-dept-cell .badge {
-    font-size: 0.72rem;
-    padding: 0.22em 0.42em;
+.admin-members-table td.admin-members-dept-cell .badge,
+.admin-members-table td.admin-members-status-cell .badge,
+.admin-members-table td.admin-members-cred-cell .badge {
+    font-size: 0.78rem;
+    padding: 0.24em 0.46em;
 }
 
-.admin-members-table th.admin-members-cred-col {
-    width: 106px;
-    min-width: 102px;
+.admin-members-table th.admin-members-cred-col,
+.admin-members-table td.admin-members-cred-cell {
+    min-width: 114px;
 }
 
 .admin-members-table th.admin-members-cred-col.is-expanded {
     width: auto;
-    min-width: 180px;
+    min-width: 190px;
 }
 
 .admin-members-table td.admin-members-cred-cell code {
-    font-size: 0.74rem;
+    font-size: 0.78rem;
+}
+
+.admin-members-table td.admin-members-pass-cell code {
+    font-size: 0.71rem;
 }
 
 .admin-members-table th.admin-members-status-col,
 .admin-members-table td.admin-members-status-cell {
-    padding-left: 0.26rem;
-    padding-right: 0.26rem;
-    width: 98px;
-}
-
-.admin-members-table td.admin-members-status-cell .badge {
-    font-size: 0.72rem;
-    padding: 0.22em 0.42em;
+    padding-left: 0.3rem;
+    padding-right: 0.3rem;
+    min-width: 112px;
 }
 
 .admin-members-table th.admin-members-actions-col,
 .admin-members-table td.admin-members-actions-cell {
-    padding-left: 0.38rem;
-    padding-right: 0.38rem;
-    width: 198px;
-    min-width: 194px;
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
+    min-width: 210px;
 }
 
 .admin-members-table .cred-mask-dots {
-    font-size: 0.80rem;
+    font-size: 0.78rem;
     letter-spacing: 0.5px;
 }
 
 .admin-members-table .badge {
-    font-size: 0.76rem;
-    padding: 0.28em 0.48em;
+    font-size: 0.78rem;
+    padding: 0.24em 0.46em;
     white-space: nowrap !important;
 }
 
@@ -214,12 +208,12 @@ main {
 
 .admin-members-table .member-actions-wrap {
     flex-wrap: nowrap !important;
-    gap: 0.34rem !important;
+    gap: 0.32rem !important;
 }
 
 .admin-members-table .member-actions-wrap .btn {
-    font-size: 0.83rem;
-    padding: 0.28rem 0.54rem;
+    font-size: 0.78rem;
+    padding: 0.25rem 0.48rem;
     flex-shrink: 0;
 }
 
