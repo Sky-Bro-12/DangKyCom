@@ -3530,8 +3530,8 @@ renderAdminMembers() {
         const isUserRevealed = Boolean(revealedKeys.has(`user_${memberIdNum}`));
         const isPassRevealed = Boolean(revealedKeys.has(`pass_${memberIdNum}`));
         const nameStyle = getAutoShrinkStyle(m.fullName, nameThresholds);
-        const nickStyle = getAutoShrinkStyle(m.nickname, [[18, "0.64rem"], [13, "0.70rem"]]);
-        const deptStyle = getAutoShrinkStyle(m.department, [[16, "0.64rem"], [12, "0.70rem"]]);
+        const nickStyle = getAutoShrinkStyle(m.nickname, [[16, "0.58rem"], [11, "0.63rem"]]);
+        const deptStyle = getAutoShrinkStyle(m.department, [[14, "0.58rem"], [10, "0.63rem"]]);
         const userStyle = getAutoShrinkStyle(m.userName, [[24, "0.60rem"], [18, "0.65rem"], [13, "0.68rem"]]);
         const passStyle = getAutoShrinkStyle(m.password, [[24, "0.60rem"], [18, "0.65rem"], [13, "0.68rem"]]);
         const userCellHtml = m.hasAccount
@@ -3546,19 +3546,19 @@ renderAdminMembers() {
             : '<span class="text-muted small">Chưa có</span>';
         return `
             <tr>
-                <td class="text-center">
+                <td class="text-center admin-members-code-cell">
                     <span class="badge bg-light text-dark border fw-bold">#${m.code || m.id}</span>
                 </td>
                 <td class="text-start admin-members-name-cell">
                     <span class="fw-bold text-dark member-full-name"${nameStyle}>${this.escapeHtml(m.fullName)}</span>
                 </td>
-                <td class="text-center">
+                <td class="text-center admin-members-nick-cell">
                     ${m.nickname ? `<span class="badge bg-info bg-opacity-10 text-dark border border-info"${nickStyle}>${this.escapeHtml(m.nickname)}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
-                <td class="text-center">
+                <td class="text-center admin-members-role-cell">
                     <span class="badge ${m.roleInfo.badgeClass}">${m.roleInfo.icon} ${this.escapeHtml(m.roleInfo.label)}</span>
                 </td>
-                <td class="text-center">
+                <td class="text-center admin-members-dept-cell">
                     ${m.department ? `<span class="badge bg-light text-dark border"${deptStyle}>${this.escapeHtml(m.department)}</span>` : `<span class="text-muted small">-</span>`}
                 </td>
                 <td class="admin-members-cred-cell">${userCellHtml}</td>
@@ -3569,7 +3569,7 @@ renderAdminMembers() {
             : '<span class="badge bg-danger">Đã khóa</span>'}
                 </td>
                 <td class="admin-members-actions-cell">
-                    <div class="d-flex justify-content-center member-actions-wrap">
+                    <div class="d-flex justify-content-center flex-nowrap member-actions-wrap">
                         <button class="btn btn-sm btn-outline-primary"
                                 onclick="App.showEditMemberModal(${m.id})" title="Chỉnh sửa thông tin thành viên (Họ tên, Vai trò, Phòng/Tổ, Tài khoản, Mật khẩu)">
                             ✏️ Sửa

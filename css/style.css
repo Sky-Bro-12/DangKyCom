@@ -94,6 +94,18 @@ main {
     white-space: nowrap !important;
 }
 
+.admin-members-table th.admin-members-code-col,
+.admin-members-table td.admin-members-code-cell {
+    width: 46px;
+    padding-left: 0.16rem;
+    padding-right: 0.16rem;
+}
+
+.admin-members-table td.admin-members-code-cell .badge {
+    font-size: 0.68rem;
+    padding: 0.18em 0.34em;
+}
+
 .admin-members-table th.admin-members-name-col {
     min-width: 260px;
 }
@@ -101,6 +113,36 @@ main {
 .admin-members-table td.admin-members-name-cell .member-full-name {
     font-size: 0.98rem;
     letter-spacing: -0.01em;
+}
+
+.admin-members-table th.admin-members-nick-col,
+.admin-members-table td.admin-members-nick-cell {
+    width: 88px;
+    max-width: 105px;
+    padding-left: 0.18rem;
+    padding-right: 0.18rem;
+}
+
+.admin-members-table th.admin-members-role-col,
+.admin-members-table td.admin-members-role-cell {
+    width: 76px;
+    padding-left: 0.18rem;
+    padding-right: 0.18rem;
+}
+
+.admin-members-table th.admin-members-dept-col,
+.admin-members-table td.admin-members-dept-cell {
+    width: 78px;
+    max-width: 96px;
+    padding-left: 0.18rem;
+    padding-right: 0.18rem;
+}
+
+.admin-members-table td.admin-members-nick-cell .badge,
+.admin-members-table td.admin-members-role-cell .badge,
+.admin-members-table td.admin-members-dept-cell .badge {
+    font-size: 0.68rem;
+    padding: 0.2em 0.36em;
 }
 
 .admin-members-table th.admin-members-cred-col {
@@ -131,9 +173,10 @@ main {
 
 .admin-members-table th.admin-members-actions-col,
 .admin-members-table td.admin-members-actions-cell {
-    padding-left: 0.2rem;
-    padding-right: 0.2rem;
-    width: 132px;
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
+    width: 186px;
+    min-width: 182px;
 }
 
 .admin-members-table .cred-mask-dots {
@@ -169,12 +212,14 @@ main {
 }
 
 .admin-members-table .member-actions-wrap {
-    gap: 0.18rem !important;
+    flex-wrap: nowrap !important;
+    gap: 0.3rem !important;
 }
 
 .admin-members-table .member-actions-wrap .btn {
-    font-size: 0.69rem;
-    padding: 0.15rem 0.32rem;
+    font-size: 0.80rem;
+    padding: 0.26rem 0.5rem;
+    flex-shrink: 0;
 }
 
 /* Hiển thị thống nhất định dạng ngày dd/mm/yyyy cho mọi ô chọn ngày */
