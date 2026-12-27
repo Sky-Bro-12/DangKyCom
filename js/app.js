@@ -2595,6 +2595,36 @@ showQrModal() {
     }, 150);
 },
 
+openPublicStatsFromQrModal(event) {
+    if (event && typeof event.preventDefault === "function") {
+        event.preventDefault();
+    }
+    const modalEl = document.getElementById("qrCodeModal");
+    const navigate = () => {
+        if (window.location.hash === "#public-stats") {
+            this.showView("public-stats");
+        } else {
+            window.location.hash = "#public-stats";
+        }
+    };
+    if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+        const modal = bootstrap.Modal.getInstance(modalEl) || bootstrap.Modal.getOrCreateInstance(modalEl);
+        if (modalEl.classList.contains("show")) {
+            let done = false;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                navigate();
+            };
+            modalEl.addEventListener("hidden.bs.modal", finish, { once: true });
+            modal.hide();
+            setTimeout(finish, 350);
+            return;
+        }
+    }
+    navigate();
+},
+
 getQrTargetUrl() {
     if (this.qrTargetUrlType === "current" && window.location.origin && window.location.origin !== "null") {
         const pathname = window.location.pathname.replace(/\/+$/, "") + "/";
