@@ -587,12 +587,9 @@ const App = {
             errorAlert.classList.add("d-none");
             errorAlert.textContent = "";
         }
-        const userInputEl = document.getElementById("loginUsername");
         const passInputEl = document.getElementById("loginPassword");
         const toggleBtnEl = document.getElementById("toggleLoginPasswordBtn");
-        if (userInputEl) userInputEl.value = "";
         if (passInputEl) {
-            passInputEl.value = "";
             passInputEl.type = "password";
         }
         if (toggleBtnEl) {
@@ -620,9 +617,7 @@ const App = {
             try {
                 const result = await AuthService.loginAsync(username, password);
                 if (result.success) {
-                    if (userInputEl) userInputEl.value = "";
                     if (passInputEl) {
-                        passInputEl.value = "";
                         passInputEl.type = "password";
                     }
                     App.showToast(`Chào mừng ${result.user.fullName || result.user.userName}!`, "success");

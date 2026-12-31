@@ -3,48 +3,11 @@
  */
 
 const AuthService = {
-    // Phiên Admin chỉ được giữ tạm trong RAM, tuyệt đối không lưu xuống localStorage / sessionStorage / IndexedDB
-    _memoryAdminUser: null,
-
     isAdminUserRecord(user) {
         if (!user || typeof user !== "object") return false;
         return normalizeMemberRole(user.role) === CONFIG.ROLES.ADMIN ||
             String(user.id || "") === "user_admin" ||
             String(user.userName || "").trim().toLowerCase() === "admin";
-    },
-
-    purgePersistedAdminState() {
-        try {
-            const rawLocal = localStorage.getItem(CONFIG.STORAGE_KEYS.CURRENT_USER);
-            if (rawLocal) {
-                const parsed = JSON.parse(rawLocal);
-                if (this.isAdminUserRecord(parsed)) {
-                    localStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER);
-                }
-            }
-        } catch (e) {
-            try { localStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER); } catch (_) {}
-        }
-        try {
-            const rawSess = sessionStorage.getItem(CONFIG.STORAGE_KEYS.CURRENT_USER);
-            if (rawSess) {
-                const parsed = JSON.parse(rawSess);
-                if (this.isAdminUserRecord(parsed)) {
-                    sessionStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER);
-                }
-            }
-        } catch (e) {
-            try { sessionStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER); } catch (_) {}
-        }
-        try {
-            const users = DB.getUsers();
-            if (Array.isArray(users)) {
-                const cleaned = users.filter(u => !this.isAdminUserRecord(u));
-                if (cleaned.length !== users.length) {
-                    DB.set(CONFIG.STORAGE_KEYS.USERS, cleaned);
-                }
-            }
-        } catch (e) {}
     },
 
     // Đăng nhập
@@ -90,25 +53,19 @@ const AuthService = {
             }
         }
 
-        // Lưu phiên đăng nhập
+        // Lưu phiên đăng nhập (giữ trên thiết bị hiện tại; các phiên cũ trước đợt thu hồi vẫn bị chặn bởi auth_time / adminForceLogoutAt)
+        const authTimeMs = Number(options && options.authTimeMs) || Date.now();
         const sessionUser = {
             id: user.id,
             userName: user.userName,
             role: resolvedRole,
             memberId: user.memberId,
             fullName: user.fullName,
-            authUid: user.authUid || null
+            authUid: user.authUid || null,
+            authTimeMs
         };
 
-        if (resolvedRole === CONFIG.ROLES.ADMIN) {
-            this._memoryAdminUser = sessionUser;
-            DB.remove(CONFIG.STORAGE_KEYS.CURRENT_USER);
-            try { sessionStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER); } catch (e) {}
-            this.purgePersistedAdminState();
-        } else {
-            this._memoryAdminUser = null;
-            DB.set(CONFIG.STORAGE_KEYS.CURRENT_USER, sessionUser);
-        }
+        DB.set(CONFIG.STORAGE_KEYS.CURRENT_USER, sessionUser);
         this.triggerAuthChange(sessionUser);
 
         return {
@@ -128,18 +85,14 @@ const AuthService = {
 
         if (typeof DB !== "undefined" && DB.isCloudReady && DB.auth) {
             const authEmail = DB.toInternalAuthEmail(userName);
-            const isAdminAttempt = authEmail.toLowerCase() === "admin@dangkycom.local" ||
-                String(userName).trim().toLowerCase() === "admin";
             DB._isSigningIn = true;
             try {
-                // Tài khoản Admin dùng Persistence.NONE để không lưu token xuống IndexedDB/localStorage trên bất kỳ thiết bị nào
+                // Giữ phiên đăng nhập lâu dài trên chính thiết bị đã đăng nhập thành công
                 if (typeof DB.auth.setPersistence === "function" && typeof firebase !== "undefined" && firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence) {
                     try {
-                        await DB.auth.setPersistence(isAdminAttempt
-                            ? firebase.auth.Auth.Persistence.NONE
-                            : firebase.auth.Auth.Persistence.LOCAL);
+                        await DB.auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
                     } catch (persErr) {
-                        console.warn("Không thể đổi chế độ persistence Firebase Auth:", persErr);
+                        console.warn("Không thể bật chế độ lưu phiên Firebase Auth:", persErr);
                     }
                 }
 
@@ -160,6 +113,17 @@ const AuthService = {
                     };
                 }
 
+                let authTimeMs = Date.now();
+                if (cred && cred.user && typeof cred.user.getIdTokenResult === "function") {
+                    try {
+                        const tokenRes = await cred.user.getIdTokenResult();
+                        const parsedAuth = tokenRes && tokenRes.authTime ? Date.parse(tokenRes.authTime) : NaN;
+                        if (Number.isFinite(parsedAuth) && parsedAuth > 0) {
+                            authTimeMs = parsedAuth;
+                        }
+                    } catch (e) {}
+                }
+
                 await DB.ensureMembersLoaded();
                 const profile = cred && cred.user
                     ? await DB.fetchSignedInUserProfile(cred.user.uid, userName)
@@ -175,7 +139,8 @@ const AuthService = {
 
                 const res = this.login(profile.userName || userName, password, {
                     verifiedByFirebaseAuth: true,
-                    verifiedProfile: profile
+                    verifiedProfile: profile,
+                    authTimeMs
                 });
                 if (!res.success) {
                     try { await DB.auth.signOut(); } catch (e) {}
@@ -226,13 +191,10 @@ const AuthService = {
 
     // Đăng xuất
     logout() {
-        this._memoryAdminUser = null;
         if (typeof NotificationService !== "undefined" && typeof NotificationService.unsubscribeBackgroundPushAsync === "function") {
             NotificationService.unsubscribeBackgroundPushAsync().catch(() => {});
         }
         DB.remove(CONFIG.STORAGE_KEYS.CURRENT_USER);
-        try { sessionStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER); } catch (e) {}
-        this.purgePersistedAdminState();
         if (typeof DB !== "undefined") {
             if (typeof DB.stopUsersSync === "function") {
                 DB.stopUsersSync();
@@ -256,22 +218,15 @@ const AuthService = {
         this.triggerAuthChange(null);
     },
 
-    // Lấy thông tin người dùng hiện tại (tuyệt đối chặn khôi phục phiên Admin từ bộ nhớ trình duyệt)
+    // Lấy thông tin người dùng hiện tại
     getCurrentUser() {
-        if (this._memoryAdminUser) {
-            if (typeof DB !== "undefined" && DB.isCloudReady && DB.auth && !DB._isSigningIn && !DB.auth.currentUser) {
-                this._memoryAdminUser = null;
+        const stored = DB.get(CONFIG.STORAGE_KEYS.CURRENT_USER, null);
+        if (stored && this.isAdminUserRecord(stored) && typeof DB !== "undefined" && DB._adminForceLogoutAt) {
+            const authMs = Number(stored.authTimeMs) || 0;
+            if (authMs < Number(DB._adminForceLogoutAt)) {
+                DB.remove(CONFIG.STORAGE_KEYS.CURRENT_USER);
                 return null;
             }
-            return this._memoryAdminUser;
-        }
-        const stored = DB.get(CONFIG.STORAGE_KEYS.CURRENT_USER, null);
-        if (stored && this.isAdminUserRecord(stored)) {
-            this.purgePersistedAdminState();
-            if (typeof DB !== "undefined" && DB.auth && typeof DB.auth.signOut === "function") {
-                DB.auth.signOut().catch(() => {});
-            }
-            return null;
         }
         return stored;
     },

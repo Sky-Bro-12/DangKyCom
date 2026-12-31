@@ -176,16 +176,6 @@ const DB = {
                         this._initialAuthChecked = true;
                         const isFbAdmin = fbUser.uid === "pt7EdnYXI9g3gYiWkSRkoONYIE52" ||
                             String(fbUser.email || "").toLowerCase() === "admin@dangkycom.local";
-                        if (isFbAdmin && !this._isSigningIn && (typeof AuthService === "undefined" || !AuthService._memoryAdminUser)) {
-                            // Không cho phép bất kỳ thiết bị nào tự khôi phục phiên Admin đã lưu từ IndexedDB/cache cũ
-                            this.stopUsersSync();
-                            if (typeof AuthService !== "undefined") {
-                                AuthService.logout();
-                            } else if (this.auth && typeof this.auth.signOut === "function") {
-                                this.auth.signOut().catch(() => {});
-                            }
-                            return;
-                        }
                         if (isFbAdmin && this._adminForceLogoutAt && typeof fbUser.getIdTokenResult === "function") {
                             fbUser.getIdTokenResult().then(tokenRes => {
                                 const authMs = tokenRes && tokenRes.authTime ? Date.parse(tokenRes.authTime) : 0;
