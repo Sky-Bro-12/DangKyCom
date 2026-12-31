@@ -5,12 +5,12 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Admin duy nhất (xác thực qua Firebase Auth UID & email nội bộ)
+    // Admin duy nhất (xác thực qua Firebase Auth UID & email nội bộ + chặn mọi token cũ trước đợt thu hồi phiên)
     function isAdmin() {
       return isSignedIn() && (
         request.auth.uid == 'pt7EdnYXI9g3gYiWkSRkoONYIE52' ||
         request.auth.token.email == 'admin@dangkycom.local'
-      );
+      ) && request.auth.token.auth_time >= 1798685659;
     }
 
     // Chỉ cho phép tài khoản thật đã được Admin cấp trong auth_links (chặn người ngoài tự sign-up)

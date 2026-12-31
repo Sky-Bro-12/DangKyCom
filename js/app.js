@@ -295,6 +295,9 @@ const App = {
 
         // Chưa đăng nhập -> Luôn đưa về màn hình Login
         if (!currentUser) {
+            if (hash.startsWith("admin-")) {
+                window.location.hash = "#login";
+            }
             this.showView("login");
             return;
         }
@@ -584,9 +587,14 @@ const App = {
             errorAlert.classList.add("d-none");
             errorAlert.textContent = "";
         }
+        const userInputEl = document.getElementById("loginUsername");
         const passInputEl = document.getElementById("loginPassword");
         const toggleBtnEl = document.getElementById("toggleLoginPasswordBtn");
-        if (passInputEl) passInputEl.type = "password";
+        if (userInputEl) userInputEl.value = "";
+        if (passInputEl) {
+            passInputEl.value = "";
+            passInputEl.type = "password";
+        }
         if (toggleBtnEl) {
             toggleBtnEl.innerHTML = this.getPasswordEyeIconSvg(false);
             toggleBtnEl.title = "Hiện mật khẩu";
@@ -612,6 +620,11 @@ const App = {
             try {
                 const result = await AuthService.loginAsync(username, password);
                 if (result.success) {
+                    if (userInputEl) userInputEl.value = "";
+                    if (passInputEl) {
+                        passInputEl.value = "";
+                        passInputEl.type = "password";
+                    }
                     App.showToast(`Chào mừng ${result.user.fullName || result.user.userName}!`, "success");
                     if (normalizeMemberRole(result.user.role) === CONFIG.ROLES.ADMIN) {
                         window.location.hash = "#admin-stats";

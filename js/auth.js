@@ -3,9 +3,54 @@
  */
 
 const AuthService = {
+    // Phiên Admin chỉ được giữ tạm trong RAM, tuyệt đối không lưu xuống localStorage / sessionStorage / IndexedDB
+    _memoryAdminUser: null,
+
+    isAdminUserRecord(user) {
+        if (!user || typeof user !== "object") return false;
+        return normalizeMemberRole(user.role) === CONFIG.ROLES.ADMIN ||
+            String(user.id || "") === "user_admin" ||
+            String(user.userName || "").trim().toLowerCase() === "admin";
+    },
+
+    purgePersistedAdminState() {
+        try {
+            const rawLocal = localStorage.getItem(CONFIG.STORAGE_KEYS.CURRENT_USER);
+            if (rawLocal) {
+                const parsed = JSON.parse(rawLocal);
+                if (this.isAdminUserRecord(parsed)) {
+                    localStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER);
+                }
+            }
+        } catch (e) {
+            try { localStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER); } catch (_) {}
+        }
+        try {
+            const rawSess = sessionStorage.getItem(CONFIG.STORAGE_KEYS.CURRENT_USER);
+            if (rawSess) {
+                const parsed = JSON.parse(rawSess);
+                if (this.isAdminUserRecord(parsed)) {
+                    sessionStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER);
+                }
+            }
+        } catch (e) {
+            try { sessionStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER); } catch (_) {}
+        }
+        try {
+            const users = DB.getUsers();
+            if (Array.isArray(users)) {
+                const cleaned = users.filter(u => !this.isAdminUserRecord(u));
+                if (cleaned.length !== users.length) {
+                    DB.set(CONFIG.STORAGE_KEYS.USERS, cleaned);
+                }
+            }
+        } catch (e) {}
+    },
+
     // Đăng nhập
     login(userName, password, options = {}) {
         const verifiedByFirebaseAuth = Boolean(options && options.verifiedByFirebaseAuth);
+        const verifiedProfile = options && options.verifiedProfile ? options.verifiedProfile : null;
         if (!userName || (!password && !verifiedByFirebaseAuth)) {
             return {
                 success: false,
@@ -16,10 +61,12 @@ const AuthService = {
         const cleanUserName = userName.trim().toLowerCase();
         const users = DB.getUsers();
 
-        const user = users.find(u =>
-            String(u.userName || "").toLowerCase() === cleanUserName &&
-            (verifiedByFirebaseAuth || u.password === password)
-        );
+        const user = (verifiedByFirebaseAuth && verifiedProfile)
+            ? verifiedProfile
+            : users.find(u =>
+                String(u.userName || "").toLowerCase() === cleanUserName &&
+                (verifiedByFirebaseAuth || u.password === password)
+            );
 
         if (!user) {
             return {
@@ -53,7 +100,15 @@ const AuthService = {
             authUid: user.authUid || null
         };
 
-        DB.set(CONFIG.STORAGE_KEYS.CURRENT_USER, sessionUser);
+        if (resolvedRole === CONFIG.ROLES.ADMIN) {
+            this._memoryAdminUser = sessionUser;
+            DB.remove(CONFIG.STORAGE_KEYS.CURRENT_USER);
+            try { sessionStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER); } catch (e) {}
+            this.purgePersistedAdminState();
+        } else {
+            this._memoryAdminUser = null;
+            DB.set(CONFIG.STORAGE_KEYS.CURRENT_USER, sessionUser);
+        }
         this.triggerAuthChange(sessionUser);
 
         return {
@@ -73,8 +128,21 @@ const AuthService = {
 
         if (typeof DB !== "undefined" && DB.isCloudReady && DB.auth) {
             const authEmail = DB.toInternalAuthEmail(userName);
+            const isAdminAttempt = authEmail.toLowerCase() === "admin@dangkycom.local" ||
+                String(userName).trim().toLowerCase() === "admin";
             DB._isSigningIn = true;
             try {
+                // Tài khoản Admin dùng Persistence.NONE để không lưu token xuống IndexedDB/localStorage trên bất kỳ thiết bị nào
+                if (typeof DB.auth.setPersistence === "function" && typeof firebase !== "undefined" && firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence) {
+                    try {
+                        await DB.auth.setPersistence(isAdminAttempt
+                            ? firebase.auth.Auth.Persistence.NONE
+                            : firebase.auth.Auth.Persistence.LOCAL);
+                    } catch (persErr) {
+                        console.warn("Không thể đổi chế độ persistence Firebase Auth:", persErr);
+                    }
+                }
+
                 let cred = null;
                 try {
                     cred = await DB.auth.signInWithEmailAndPassword(authEmail, password);
@@ -105,7 +173,10 @@ const AuthService = {
                     };
                 }
 
-                const res = this.login(profile.userName || userName, password, { verifiedByFirebaseAuth: true });
+                const res = this.login(profile.userName || userName, password, {
+                    verifiedByFirebaseAuth: true,
+                    verifiedProfile: profile
+                });
                 if (!res.success) {
                     try { await DB.auth.signOut(); } catch (e) {}
                     return res;
@@ -155,10 +226,13 @@ const AuthService = {
 
     // Đăng xuất
     logout() {
+        this._memoryAdminUser = null;
         if (typeof NotificationService !== "undefined" && typeof NotificationService.unsubscribeBackgroundPushAsync === "function") {
             NotificationService.unsubscribeBackgroundPushAsync().catch(() => {});
         }
         DB.remove(CONFIG.STORAGE_KEYS.CURRENT_USER);
+        try { sessionStorage.removeItem(CONFIG.STORAGE_KEYS.CURRENT_USER); } catch (e) {}
+        this.purgePersistedAdminState();
         if (typeof DB !== "undefined") {
             if (typeof DB.stopUsersSync === "function") {
                 DB.stopUsersSync();
@@ -182,9 +256,24 @@ const AuthService = {
         this.triggerAuthChange(null);
     },
 
-    // Lấy thông tin người dùng hiện tại
+    // Lấy thông tin người dùng hiện tại (tuyệt đối chặn khôi phục phiên Admin từ bộ nhớ trình duyệt)
     getCurrentUser() {
-        return DB.get(CONFIG.STORAGE_KEYS.CURRENT_USER, null);
+        if (this._memoryAdminUser) {
+            if (typeof DB !== "undefined" && DB.isCloudReady && DB.auth && !DB._isSigningIn && !DB.auth.currentUser) {
+                this._memoryAdminUser = null;
+                return null;
+            }
+            return this._memoryAdminUser;
+        }
+        const stored = DB.get(CONFIG.STORAGE_KEYS.CURRENT_USER, null);
+        if (stored && this.isAdminUserRecord(stored)) {
+            this.purgePersistedAdminState();
+            if (typeof DB !== "undefined" && DB.auth && typeof DB.auth.signOut === "function") {
+                DB.auth.signOut().catch(() => {});
+            }
+            return null;
+        }
+        return stored;
     },
 
     // Lấy thông tin thành viên liên kết với người dùng hiện tại (bao gồm cả trường hợp tài khoản đang bị khóa)

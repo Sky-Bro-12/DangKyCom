@@ -174,6 +174,26 @@ const DB = {
                 this.auth.onAuthStateChanged(fbUser => {
                     if (fbUser) {
                         this._initialAuthChecked = true;
+                        const isFbAdmin = fbUser.uid === "pt7EdnYXI9g3gYiWkSRkoONYIE52" ||
+                            String(fbUser.email || "").toLowerCase() === "admin@dangkycom.local";
+                        if (isFbAdmin && !this._isSigningIn && (typeof AuthService === "undefined" || !AuthService._memoryAdminUser)) {
+                            // Không cho phép bất kỳ thiết bị nào tự khôi phục phiên Admin đã lưu từ IndexedDB/cache cũ
+                            this.stopUsersSync();
+                            if (typeof AuthService !== "undefined") {
+                                AuthService.logout();
+                            } else if (this.auth && typeof this.auth.signOut === "function") {
+                                this.auth.signOut().catch(() => {});
+                            }
+                            return;
+                        }
+                        if (isFbAdmin && this._adminForceLogoutAt && typeof fbUser.getIdTokenResult === "function") {
+                            fbUser.getIdTokenResult().then(tokenRes => {
+                                const authMs = tokenRes && tokenRes.authTime ? Date.parse(tokenRes.authTime) : 0;
+                                if (authMs && authMs < Number(this._adminForceLogoutAt) && typeof AuthService !== "undefined") {
+                                    AuthService.logout();
+                                }
+                            }).catch(() => {});
+                        }
                         if (typeof AuthService !== "undefined" && AuthService.isAdmin()) {
                             this.ensureUsersSyncStarted();
                         } else if (typeof AuthService !== "undefined" && AuthService.isMember()) {
@@ -188,12 +208,11 @@ const DB = {
                         }
                         this.flushPendingRegistrationsToCloud();
                     } else if (!this._isSigningIn) {
-                        const firstCheck = !this._initialAuthChecked;
                         this._initialAuthChecked = true;
                         this.stopUsersSync();
                         this.stopChatPushSync();
                         this.stopSkipReportsSync();
-                        if (firstCheck && typeof AuthService !== "undefined" && AuthService.getCurrentUser()) {
+                        if (typeof AuthService !== "undefined" && AuthService.getCurrentUser()) {
                             AuthService.logout();
                         }
                     }
@@ -563,6 +582,22 @@ const DB = {
                     if (prevUrl !== nextUrl) {
                         this.set(CONFIG.STORAGE_KEYS.PUSH_WORKER_URL, nextUrl);
                         updated = true;
+                    }
+                }
+
+                if (typeof data.adminForceLogoutAt === "number" && data.adminForceLogoutAt > 0) {
+                    this._adminForceLogoutAt = data.adminForceLogoutAt;
+                    if (typeof AuthService !== "undefined" && AuthService.isAdmin()) {
+                        if (this.auth && this.auth.currentUser && typeof this.auth.currentUser.getIdTokenResult === "function") {
+                            this.auth.currentUser.getIdTokenResult().then(tokenRes => {
+                                const authMs = tokenRes && tokenRes.authTime ? Date.parse(tokenRes.authTime) : 0;
+                                if (!authMs || authMs < Number(data.adminForceLogoutAt)) {
+                                    AuthService.logout();
+                                }
+                            }).catch(() => AuthService.logout());
+                        } else {
+                            AuthService.logout();
+                        }
                     }
                 }
 
@@ -1115,6 +1150,8 @@ const DB = {
         this.isUsersSyncActive = false;
         this.isAdminMembersSyncActive = false;
         this.syncedCollections.delete("admin_members");
+        this.syncedCollections.delete("users");
+        this.remove(CONFIG.STORAGE_KEYS.USERS);
     },
 
     // Đảm bảo đã có danh sách thành viên (chỉ tốn 1 lượt đọc từ members_bundle)
@@ -2226,18 +2263,23 @@ const DB = {
             }
 
             if (profile) {
-                const users = this.getUsers();
-                const idx = users.findIndex(u =>
-                    (u.authUid && u.authUid === profile.authUid) ||
-                    (u.id && u.id === profile.id) ||
-                    ((u.userName || "").toLowerCase() === (profile.userName || "").toLowerCase())
-                );
-                if (idx >= 0) {
-                    users[idx] = profile;
-                } else {
-                    users.push(profile);
+                const isAdminProfile = typeof AuthService !== "undefined" && typeof AuthService.isAdminUserRecord === "function"
+                    ? AuthService.isAdminUserRecord(profile)
+                    : (String(profile.role || "").trim().toLowerCase() === "admin" || String(profile.id || "") === "user_admin");
+                if (!isAdminProfile) {
+                    const users = this.getUsers();
+                    const idx = users.findIndex(u =>
+                        (u.authUid && u.authUid === profile.authUid) ||
+                        (u.id && u.id === profile.id) ||
+                        ((u.userName || "").toLowerCase() === (profile.userName || "").toLowerCase())
+                    );
+                    if (idx >= 0) {
+                        users[idx] = profile;
+                    } else {
+                        users.push(profile);
+                    }
+                    this.set(CONFIG.STORAGE_KEYS.USERS, users);
                 }
-                this.set(CONFIG.STORAGE_KEYS.USERS, users);
             }
             return profile;
         })();

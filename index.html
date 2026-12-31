@@ -121,19 +121,19 @@
                             <h4 class="mb-0 fw-bold">ĐĂNG NHẬP HỆ THỐNG</h4>
                         </div>
                         <div class="card-body p-4">
-                            <form id="loginForm">
+                            <form id="loginForm" autocomplete="off">
                                 <div id="loginErrorAlert" class="alert alert-danger fw-bold d-none mb-3" role="alert"></div>
                                 <div class="mb-3">
                                     <label class="form-label fw-bold">Tên tài khoản</label>
                                     <input type="text" id="loginUsername" class="form-control notranslate" translate="no"
-                                        autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+                                        autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"
                                         placeholder="Nhập tên tài khoản" required autofocus>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label fw-bold">Mật khẩu</label>
                                     <div class="input-group notranslate" translate="no">
                                         <input type="password" id="loginPassword" class="form-control notranslate" translate="no"
-                                            autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false"
+                                            autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false"
                                             onpaste="App.handlePasswordPaste(event)"
                                             placeholder="Nhập mật khẩu" required>
                                         <button class="btn btn-outline-secondary d-flex align-items-center justify-content-center" type="button" id="toggleLoginPasswordBtn"
@@ -1800,15 +1800,15 @@
     <script src="js/config.js?v=20261227-1"></script>
     <script src="js/firebase-config.js?v=20261227-1"></script>
     <script src="js/timeSimulator.js?v=20261227-1"></script>
-    <script src="js/db.js?v=20261227-1"></script>
-    <script src="js/auth.js?v=20261227-1"></script>
+    <script src="js/db.js?v=20261231-1"></script>
+    <script src="js/auth.js?v=20261231-1"></script>
     <script src="js/notificationService.js?v=20261227-1"></script>
     <script src="js/mealService.js?v=20261227-1"></script>
     <script src="js/adminService.js?v=20261227-1"></script>
     <script src="js/memberService.js?v=20261227-1"></script>
     <script src="js/chatService.js?v=20261227-1"></script>
     <script src="js/scheduler.js?v=20261227-1"></script>
-    <script src="js/app.js?v=20261227-11"></script>
+    <script src="js/app.js?v=20261231-1"></script>
 </body>
 
 </html>
