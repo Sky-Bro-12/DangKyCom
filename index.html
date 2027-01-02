@@ -618,6 +618,11 @@
                         </div>
                         <div class="col-md-8 text-md-end">
                             <div class="d-flex flex-wrap justify-content-md-end gap-2">
+                                <button type="button" class="btn btn-outline-success fw-bold"
+                                    onclick="App.openVisitAnalyticsModal(7)"
+                                    title="Xem số lượt truy cập, tên thiết bị, cấu hình máy qua Cloudflare Worker">
+                                    📈 Thống Kê Truy Cập
+                                </button>
                                 <button type="button" class="btn btn-outline-primary fw-bold admin-measure-cloud-btn"
                                     data-default-label="📊 Đo Dung Lượng Cloud"
                                     onclick="App.handleMeasureCloudStorage(this)"
@@ -695,10 +700,17 @@
                                     onchange="App.renderAdminStats(this.value)">
                             </div>
                             <div class="col-md-8 text-md-end d-print-none">
-                                <button type="button" class="btn btn-outline-danger btn-sm fw-bold admin-cleanup-history-btn"
-                                    onclick="App.handleCleanupOldHistory(this)">
-                                    🧹 Dọn lịch sử cũ (&gt; 1 tháng)
-                                </button>
+                                <div class="d-flex flex-wrap justify-content-md-end gap-2">
+                                    <button type="button" class="btn btn-outline-success btn-sm fw-bold"
+                                        onclick="App.openVisitAnalyticsModal(7)"
+                                        title="Xem số lượt truy cập, tên thiết bị, cấu hình máy qua Cloudflare Worker">
+                                        📈 Thống kê truy cập &amp; thiết bị
+                                    </button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm fw-bold admin-cleanup-history-btn"
+                                        onclick="App.handleCleanupOldHistory(this)">
+                                        🧹 Dọn lịch sử cũ (&gt; 1 tháng)
+                                    </button>
+                                </div>
                                 <div class="small text-muted mt-1">
                                     Tự động dọn mỗi ngày khi Admin đăng nhập cho các dữ liệu quá 1 tháng.
                                 </div>
@@ -1787,6 +1799,43 @@
         </div>
     </div>
 
+    <!-- MODAL THỐNG KÊ TRUY CẬP & THIẾT BỊ (CLOUDFLARE WORKER - DÀNH CHO ADMIN) -->
+    <div class="modal fade" id="visitAnalyticsModal" tabindex="-1" aria-labelledby="visitAnalyticsModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header bg-success text-white">
+                    <h5 class="modal-title fw-bold" id="visitAnalyticsModalLabel">📈 Thống Kê Truy Cập &amp; Thiết Bị (Cloudflare)</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Chọn khoảng thời gian">
+                            <button type="button" class="btn btn-outline-success visit-range-btn" data-days="1" onclick="App.loadVisitAnalytics(1)">Hôm nay</button>
+                            <button type="button" class="btn btn-success visit-range-btn" data-days="7" onclick="App.loadVisitAnalytics(7)">7 ngày</button>
+                            <button type="button" class="btn btn-outline-success visit-range-btn" data-days="14" onclick="App.loadVisitAnalytics(14)">14 ngày</button>
+                            <button type="button" class="btn btn-outline-success visit-range-btn" data-days="30" onclick="App.loadVisitAnalytics(30)">30 ngày</button>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="App.loadVisitAnalytics(App.activeVisitDays || 7)">
+                                🔄 Làm mới
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger fw-bold" onclick="App.handleClearOldVisitLogs(this)">
+                                🧹 Xóa log cũ (&gt; 30 ngày)
+                            </button>
+                        </div>
+                    </div>
+                    <div id="visitAnalyticsModalBody">
+                        <!-- Render động bởi app.js -->
+                    </div>
+                </div>
+                <div class="modal-footer bg-light d-flex justify-content-between">
+                    <span class="small text-muted">Dữ liệu lưu trên Cloudflare Worker KV (miễn phí).</span>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ========================================== -->
     <!-- SCRIPTS                                    -->
     <!-- ========================================== -->
@@ -1803,12 +1852,14 @@
     <script src="js/db.js?v=20261231-2"></script>
     <script src="js/auth.js?v=20261231-2"></script>
     <script src="js/notificationService.js?v=20261227-1"></script>
+    <script src="js/analyticsService.js?v=20270102-1"></script>
     <script src="js/mealService.js?v=20261227-1"></script>
     <script src="js/adminService.js?v=20261227-1"></script>
     <script src="js/memberService.js?v=20261227-1"></script>
     <script src="js/chatService.js?v=20261227-1"></script>
     <script src="js/scheduler.js?v=20261227-1"></script>
-    <script src="js/app.js?v=20261231-2"></script>
+    <script src="js/app.js?v=20270102-1"></script>
+    <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "dcd257120378434a9e7913894ed100f9"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 
 </html>

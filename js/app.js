@@ -64,6 +64,11 @@ const App = {
         // Đăng ký Service Worker nhận Web Push nền khi tắt trang web
         this.initServiceWorkerAndBackgroundPush();
 
+        // Ghi nhận lượt truy cập & thông tin thiết bị lên Cloudflare Worker (không chặn tải trang)
+        if (typeof AnalyticsService !== "undefined" && typeof AnalyticsService.trackVisit === "function") {
+            setTimeout(() => AnalyticsService.trackVisit(), 800);
+        }
+
         // Khởi tạo ngày mặc định
         this.activeMealDate = TimeSimulator.getTodayString();
         this.activeAdminDate = TimeSimulator.getTodayString();
@@ -621,11 +626,13 @@ const App = {
                         passInputEl.type = "password";
                     }
                     App.showToast(`Chào mừng ${result.user.fullName || result.user.userName}!`, "success");
-                    if (normalizeMemberRole(result.user.role) === CONFIG.ROLES.ADMIN) {
-                        window.location.hash = "#admin-stats";
-                    } else {
-                        window.location.hash = "#meal-register";
+                    const targetHash = normalizeMemberRole(result.user.role) === CONFIG.ROLES.ADMIN
+                        ? "#admin-stats"
+                        : "#meal-register";
+                    if (typeof AnalyticsService !== "undefined" && typeof AnalyticsService.trackVisit === "function") {
+                        setTimeout(() => AnalyticsService.trackVisit({ view: targetHash }), 500);
                     }
+                    window.location.hash = targetHash;
                 } else {
                     if (errorAlert) {
                         errorAlert.textContent = result.message;
@@ -1913,6 +1920,262 @@ async handleMeasureCloudStorage(btnEl) {
         }
     } finally {
         this.updateCloudMeasureButtonsState();
+    }
+},
+
+// ==========================================
+// 7B. THỐNG KÊ TRUY CẬP & THIẾT BỊ (CLOUDFLARE WORKER)
+// ==========================================
+activeVisitDays: 7,
+
+async openVisitAnalyticsModal(days = 7) {
+    if (!AuthService.isAdmin()) {
+        this.showToast("Chỉ Admin mới có quyền xem thống kê truy cập.", "warning");
+        return;
+    }
+    this.activeVisitDays = days;
+    const modalEl = document.getElementById("visitAnalyticsModal");
+    if (modalEl && typeof bootstrap !== "undefined" && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+    await this.loadVisitAnalytics(days);
+},
+
+async loadVisitAnalytics(days = 7) {
+    this.activeVisitDays = Math.max(1, Math.min(30, Number(days) || 7));
+    document.querySelectorAll(".visit-range-btn").forEach(btn => {
+        const d = Number(btn.getAttribute("data-days"));
+        if (d === this.activeVisitDays) {
+            btn.classList.remove("btn-outline-success");
+            btn.classList.add("btn-success");
+        } else {
+            btn.classList.remove("btn-success");
+            btn.classList.add("btn-outline-success");
+        }
+    });
+
+    const bodyEl = document.getElementById("visitAnalyticsModalBody");
+    if (!bodyEl) return;
+
+    if (typeof AnalyticsService === "undefined") {
+        bodyEl.innerHTML = `<div class="alert alert-danger mb-0">Không tìm thấy AnalyticsService. Hãy tải lại trang (Ctrl + F5).</div>`;
+        return;
+    }
+
+    bodyEl.innerHTML = `
+        <div class="text-center py-5 text-muted">
+            <div class="spinner-border text-success mb-2" role="status"></div>
+            <div>Đang tải dữ liệu truy cập từ Cloudflare Worker...</div>
+        </div>
+    `;
+
+    try {
+        const data = await AnalyticsService.fetchStats(this.activeVisitDays);
+        if (!data || !data.ok) {
+            bodyEl.innerHTML = `
+                <div class="alert alert-warning mb-0">
+                    <div class="fw-bold mb-1">⚠️ Không thể lấy dữ liệu thống kê từ Cloudflare</div>
+                    <div class="small">${this.escapeHtml((data && data.error) || "Lỗi không xác định")}</div>
+                </div>
+            `;
+            return;
+        }
+        bodyEl.innerHTML = this.buildVisitAnalyticsHtml(data);
+    } catch (e) {
+        bodyEl.innerHTML = `
+            <div class="alert alert-danger mb-0">
+                Lỗi kết nối tới Cloudflare Worker: ${this.escapeHtml(e.message || String(e))}
+            </div>
+        `;
+    }
+},
+
+buildVisitAnalyticsHtml(data) {
+    const renderBadges = (obj, colorClass) => {
+        const entries = Object.entries(obj || {}).sort((a, b) => Number(b[1]) - Number(a[1]));
+        if (!entries.length) return `<span class="text-muted small">Chưa có dữ liệu</span>`;
+        return entries.map(([k, v]) =>
+            `<span class="badge ${colorClass} me-1 mb-1">${this.escapeHtml(k)}: <strong>${Number(v)}</strong></span>`
+        ).join("");
+    };
+
+    const byType = data.byDeviceType || {};
+    const mobileCount = Number(byType.Mobile || 0) + Number(byType.Tablet || 0);
+    const desktopCount = Number(byType.Desktop || 0);
+
+    const dailyRows = (data.daily || []).slice().reverse().map(d => {
+        const max = Math.max(1, ...(data.daily || []).map(x => Number(x.total) || 0));
+        const pct = Math.round(((Number(d.total) || 0) / max) * 100);
+        const parts = String(d.date || "").split("-");
+        const label = parts.length === 3 ? `${parts[2]}/${parts[1]}` : d.date;
+        return `
+            <div class="d-flex align-items-center gap-2 mb-1 small">
+                <div class="text-muted fw-semibold" style="width: 48px;">${this.escapeHtml(label)}</div>
+                <div class="progress flex-grow-1" style="height: 16px;">
+                    <div class="progress-bar bg-success" role="progressbar" style="width: ${pct}%">${d.total ? d.total : ""}</div>
+                </div>
+                <div class="text-end text-muted" style="width: 82px;">${Number(d.total || 0)} lượt (${Number(d.uniqueDevices || 0)} TB)</div>
+            </div>
+        `;
+    }).join("");
+
+    const formatTimeVn = (ms) => {
+        if (!ms) return "—";
+        try {
+            return new Date(Number(ms)).toLocaleString("vi-VN", {
+                timeZone: "Asia/Ho_Chi_Minh",
+                day: "2-digit",
+                month: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit"
+            });
+        } catch (e) {
+            return "—";
+        }
+    };
+
+    const recentRows = (data.recent || []).map(r => {
+        const specsParts = [];
+        if (r.cpuCores) specsParts.push(`${r.cpuCores} nhân CPU`);
+        if (r.ramGb) specsParts.push(`~${r.ramGb} GB RAM`);
+        if (r.network) specsParts.push(this.escapeHtml(r.network));
+        const specsText = specsParts.length ? specsParts.join(" • ") : "Trình duyệt ẩn cấu hình";
+
+        const userHtml = r.user && r.user.name
+            ? `<div class="fw-bold text-success">${this.escapeHtml(r.user.name)}</div><div class="small text-muted">${this.escapeHtml(r.user.role || "")}</div>`
+            : `<span class="badge bg-light text-secondary border">Khách</span>`;
+
+        const typeIcon = r.deviceType === "Mobile" ? "📱" : (r.deviceType === "Tablet" ? "📲" : "💻");
+        const pwaBadge = r.isPwa ? ` <span class="badge bg-info text-dark">PWA</span>` : "";
+        const locParts = [r.city, r.country].filter(Boolean).map(x => this.escapeHtml(x)).join(", ");
+        const locHtml = `${locParts || "—"}${r.colo ? `<div class="small text-muted">CF: ${this.escapeHtml(r.colo)}</div>` : ""}`;
+
+        return `
+            <tr>
+                <td class="text-nowrap small">${this.escapeHtml(formatTimeVn(r.at))}</td>
+                <td class="text-start">${userHtml}</td>
+                <td class="text-start">
+                    <div class="fw-bold">${typeIcon} ${this.escapeHtml(r.deviceName || "Thiết bị không rõ")}${pwaBadge}</div>
+                    <div class="small text-muted">${this.escapeHtml(r.os || "")}${r.view ? ` • ${this.escapeHtml(r.view)}` : ""}</div>
+                </td>
+                <td class="text-start small">
+                    <div>${this.escapeHtml(r.browser || "")}</div>
+                    <div class="text-muted">${this.escapeHtml(r.screen || "")}</div>
+                </td>
+                <td class="text-start small">${specsText}</td>
+                <td class="text-start small">${locHtml}</td>
+            </tr>
+        `;
+    }).join("");
+
+    return `
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="card border-success bg-success bg-opacity-10 h-100">
+                    <div class="card-body py-3 text-center">
+                        <div class="small text-muted fw-semibold">Tổng lượt (${data.days} ngày)</div>
+                        <div class="fs-3 fw-bold text-success">${Number(data.totalVisits || 0)}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-primary bg-primary bg-opacity-10 h-100">
+                    <div class="card-body py-3 text-center">
+                        <div class="small text-muted fw-semibold">Thiết bị duy nhất</div>
+                        <div class="fs-3 fw-bold text-primary">${Number(data.uniqueDevices || 0)}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-warning bg-warning bg-opacity-10 h-100">
+                    <div class="card-body py-3 text-center">
+                        <div class="small text-muted fw-semibold">Hôm nay</div>
+                        <div class="fs-3 fw-bold text-dark">${Number(data.todayVisits || 0)}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-info bg-info bg-opacity-10 h-100">
+                    <div class="card-body py-3 text-center">
+                        <div class="small text-muted fw-semibold">Điện thoại / Máy tính</div>
+                        <div class="fs-4 fw-bold text-dark">📱 ${mobileCount} / 💻 ${desktopCount}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header bg-light fw-bold small">📊 Lượt truy cập theo ngày</div>
+                    <div class="card-body py-2">${dailyRows || `<span class="text-muted small">Chưa có dữ liệu</span>`}</div>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header bg-light fw-bold small">🧩 Phân loại thiết bị, hệ điều hành &amp; trình duyệt</div>
+                    <div class="card-body small">
+                        <div class="mb-2"><strong>Hệ điều hành:</strong> ${renderBadges(data.byOS, "bg-primary")}</div>
+                        <div class="mb-2"><strong>Trình duyệt:</strong> ${renderBadges(data.byBrowser, "bg-success")}</div>
+                        <div><strong>Trang xem nhiều:</strong> ${renderBadges(data.byView, "bg-secondary")}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header bg-light fw-bold small d-flex justify-content-between align-items-center">
+                <span>🖥️ Chi tiết thiết bị &amp; cấu hình máy gần đây</span>
+                <span class="badge bg-secondary">${(data.recent || []).length} lượt gần nhất</span>
+            </div>
+            <div class="table-responsive" style="max-height: 360px;">
+                <table class="table table-sm table-hover align-middle mb-0 text-center">
+                    <thead class="table-light sticky-top">
+                        <tr>
+                            <th>Thời gian</th>
+                            <th class="text-start">Người dùng</th>
+                            <th class="text-start">Thiết bị &amp; OS</th>
+                            <th class="text-start">Trình duyệt / Màn hình</th>
+                            <th class="text-start">Cấu hình máy</th>
+                            <th class="text-start">Vị trí (CF)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${recentRows || `<tr><td colspan="6" class="text-muted py-4">Chưa có lượt truy cập nào trong khoảng thời gian này.</td></tr>`}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="small text-muted mt-3">
+            ℹ️ Tên model máy chính xác và RAM/CPU chỉ được trình duyệt Chromium (Chrome, Edge, Android) cung cấp; iPhone/Safari ẩn model cụ thể và RAM vì lý do bảo mật.
+        </div>
+    `;
+},
+
+async handleClearOldVisitLogs(btnEl) {
+    if (!AuthService.isAdmin()) return;
+    const ok = confirm("Bạn có chắc muốn xóa toàn bộ log truy cập cũ hơn 30 ngày trên Cloudflare KV không?");
+    if (!ok) return;
+
+    const origText = btnEl ? btnEl.innerHTML : "";
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = "⏳ Đang dọn...";
+    }
+    try {
+        const res = await AnalyticsService.clearOldStats(30);
+        if (res && res.ok) {
+            this.showToast(`Đã xóa ${res.deleted || 0} ngày log truy cập cũ (> 30 ngày).`, "success");
+            await this.loadVisitAnalytics(this.activeVisitDays || 7);
+        } else {
+            this.showToast((res && res.error) || "Không thể xóa log cũ.", "danger");
+        }
+    } finally {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = origText;
+        }
     }
 },
 

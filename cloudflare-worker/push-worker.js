@@ -266,6 +266,276 @@ async function listAllSubscriptions(kv) {
     return out;
 }
 
+const VISIT_KV_PREFIX = "visit_day_";
+const MAX_RECENT_VISITS_PER_DAY = 150;
+const MAX_UNIQUE_DEVICES_PER_DAY = 500;
+
+function getVnDateString(ms = Date.now()) {
+    const vnMs = ms + 7 * 3600 * 1000;
+    const d = new Date(vnMs);
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(d.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+}
+
+function sanitizeShortText(value, maxLen = 120) {
+    if (value === null || value === undefined) return "";
+    return String(value).replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, maxLen);
+}
+
+function incrementBucket(obj, key, fallback = "Khác") {
+    const cleanKey = sanitizeShortText(key || fallback, 48) || fallback;
+    obj[cleanKey] = (Number(obj[cleanKey]) || 0) + 1;
+}
+
+function parseServerClientInfo(request) {
+    const cf = request.cf || {};
+    const h = request.headers;
+    const chModel = sanitizeShortText((h.get("Sec-CH-UA-Model") || "").replace(/^"|"$/g, ""), 60);
+    const chPlatform = sanitizeShortText((h.get("Sec-CH-UA-Platform") || "").replace(/^"|"$/g, ""), 40);
+    const chPlatformVersion = sanitizeShortText((h.get("Sec-CH-UA-Platform-Version") || "").replace(/^"|"$/g, ""), 24);
+    const ua = sanitizeShortText(h.get("User-Agent") || "", 240);
+
+    return {
+        country: sanitizeShortText(cf.country || "", 8),
+        city: sanitizeShortText(cf.city || "", 60),
+        region: sanitizeShortText(cf.region || "", 60),
+        colo: sanitizeShortText(cf.colo || "", 12),
+        isp: sanitizeShortText(cf.asOrganization || "", 80),
+        httpProtocol: sanitizeShortText(cf.httpProtocol || "", 16),
+        chModel,
+        chPlatform,
+        chPlatformVersion,
+        ua
+    };
+}
+
+function createEmptyVisitDay(dateStr) {
+    return {
+        date: dateStr,
+        total: 0,
+        uniqueCount: 0,
+        deviceIds: [],
+        byDeviceType: {},
+        byOS: {},
+        byBrowser: {},
+        byView: {},
+        recent: []
+    };
+}
+
+async function recordVisit(request, env) {
+    let body = {};
+    try {
+        body = await request.json();
+    } catch (e) {
+        return jsonResponse({ ok: false, error: "Invalid JSON payload" }, 400);
+    }
+
+    const now = Date.now();
+    const dateStr = getVnDateString(now);
+    const kvKey = `${VISIT_KV_PREFIX}${dateStr}`;
+    const serverInfo = parseServerClientInfo(request);
+
+    // Nếu người dùng đã đăng nhập và có token hợp lệ thì gắn thông tin người dùng (không cho giả mạo)
+    let userInfo = null;
+    const authHeader = request.headers.get("Authorization") || "";
+    if (authHeader.startsWith("Bearer ")) {
+        try {
+            const caller = await verifyFirebaseUser(request, env);
+            if (caller) {
+                const displayName = sanitizeShortText(body.userName || "", 60);
+                userInfo = {
+                    role: caller.role,
+                    memberId: caller.memberId || 0,
+                    name: displayName || (caller.role === "Admin" ? "Admin" : `Thành viên #${caller.memberId}`)
+                };
+            }
+        } catch (e) {
+            userInfo = null;
+        }
+    }
+
+    const deviceId = sanitizeShortText(body.deviceId || "", 64).replace(/[^a-zA-Z0-9_-]/g, "");
+    const deviceType = sanitizeShortText(body.deviceType || "Không rõ", 24) || "Không rõ";
+    const osName = sanitizeShortText(body.os || serverInfo.chPlatform || "Không rõ", 48) || "Không rõ";
+    const osBucket = sanitizeShortText(osName.split(" ")[0] || osName, 24) || "Khác";
+    const browserName = sanitizeShortText(body.browser || "Không rõ", 48) || "Không rõ";
+    const browserBucket = sanitizeShortText(browserName.split(" ")[0] || browserName, 24) || "Khác";
+    const modelFromClient = sanitizeShortText(body.deviceModel || serverInfo.chModel || "", 80);
+    const deviceName = sanitizeShortText(body.deviceName || modelFromClient || osName || "Thiết bị không rõ", 90);
+    const view = sanitizeShortText(body.view || "#login", 40) || "#login";
+
+    const visitRecord = {
+        at: now,
+        deviceId: deviceId || "",
+        deviceName,
+        deviceModel: modelFromClient,
+        deviceType,
+        os: osName,
+        browser: browserName,
+        screen: sanitizeShortText(body.screen || "", 40),
+        cpuCores: Number.isFinite(Number(body.cpuCores)) && Number(body.cpuCores) > 0 ? Number(body.cpuCores) : null,
+        ramGb: Number.isFinite(Number(body.ramGb)) && Number(body.ramGb) > 0 ? Number(body.ramGb) : null,
+        network: sanitizeShortText(body.network || "", 24),
+        language: sanitizeShortText(body.language || "", 16),
+        isPwa: Boolean(body.isPwa),
+        view,
+        referrer: sanitizeShortText(body.referrer || "", 80),
+        country: serverInfo.country,
+        city: serverInfo.city,
+        region: serverInfo.region,
+        colo: serverInfo.colo,
+        isp: serverInfo.isp,
+        user: userInfo
+    };
+
+    let dayData = createEmptyVisitDay(dateStr);
+    const raw = await env.PUSH_SUBS.get(kvKey);
+    if (raw) {
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+                dayData = {
+                    ...createEmptyVisitDay(dateStr),
+                    ...parsed,
+                    deviceIds: Array.isArray(parsed.deviceIds) ? parsed.deviceIds : [],
+                    byDeviceType: parsed.byDeviceType && typeof parsed.byDeviceType === "object" ? parsed.byDeviceType : {},
+                    byOS: parsed.byOS && typeof parsed.byOS === "object" ? parsed.byOS : {},
+                    byBrowser: parsed.byBrowser && typeof parsed.byBrowser === "object" ? parsed.byBrowser : {},
+                    byView: parsed.byView && typeof parsed.byView === "object" ? parsed.byView : {},
+                    recent: Array.isArray(parsed.recent) ? parsed.recent : []
+                };
+            }
+        } catch (e) {
+            dayData = createEmptyVisitDay(dateStr);
+        }
+    }
+
+    dayData.total = (Number(dayData.total) || 0) + 1;
+    if (deviceId) {
+        if (!dayData.deviceIds.includes(deviceId)) {
+            if (dayData.deviceIds.length < MAX_UNIQUE_DEVICES_PER_DAY) {
+                dayData.deviceIds.push(deviceId);
+            }
+            dayData.uniqueCount = (Number(dayData.uniqueCount) || 0) + 1;
+        }
+    }
+
+    incrementBucket(dayData.byDeviceType, deviceType, "Không rõ");
+    incrementBucket(dayData.byOS, osBucket, "Khác");
+    incrementBucket(dayData.byBrowser, browserBucket, "Khác");
+    incrementBucket(dayData.byView, view, "#login");
+
+    dayData.recent.unshift(visitRecord);
+    if (dayData.recent.length > MAX_RECENT_VISITS_PER_DAY) {
+        dayData.recent = dayData.recent.slice(0, MAX_RECENT_VISITS_PER_DAY);
+    }
+
+    await env.PUSH_SUBS.put(kvKey, JSON.stringify(dayData));
+    return jsonResponse({ ok: true, date: dateStr, totalToday: dayData.total });
+}
+
+async function getVisitStats(kv, daysParam) {
+    const days = Math.max(1, Math.min(30, Number(daysParam) || 7));
+    const now = Date.now();
+    const dateKeys = [];
+    for (let i = 0; i < days; i++) {
+        dateKeys.push(getVnDateString(now - i * 24 * 3600 * 1000));
+    }
+
+    const dayValues = await Promise.all(
+        dateKeys.map(async (dateStr) => {
+            const raw = await kv.get(`${VISIT_KV_PREFIX}${dateStr}`);
+            if (!raw) return null;
+            try {
+                return JSON.parse(raw);
+            } catch (e) {
+                return null;
+            }
+        })
+    );
+
+    let totalVisits = 0;
+    const uniqueDeviceSet = new Set();
+    const byDeviceType = {};
+    const byOS = {};
+    const byBrowser = {};
+    const byView = {};
+    const daily = [];
+    const recent = [];
+
+    const mergeBuckets = (target, source) => {
+        if (!source || typeof source !== "object") return;
+        for (const [k, v] of Object.entries(source)) {
+            target[k] = (Number(target[k]) || 0) + (Number(v) || 0);
+        }
+    };
+
+    for (let i = 0; i < dateKeys.length; i++) {
+        const dateStr = dateKeys[i];
+        const d = dayValues[i];
+        if (!d) {
+            daily.push({ date: dateStr, total: 0, uniqueDevices: 0 });
+            continue;
+        }
+        const dayTotal = Number(d.total) || 0;
+        const ids = Array.isArray(d.deviceIds) ? d.deviceIds : [];
+        ids.forEach(id => { if (id) uniqueDeviceSet.add(id); });
+        totalVisits += dayTotal;
+        daily.push({
+            date: dateStr,
+            total: dayTotal,
+            uniqueDevices: ids.length || Number(d.uniqueCount) || 0
+        });
+        mergeBuckets(byDeviceType, d.byDeviceType);
+        mergeBuckets(byOS, d.byOS);
+        mergeBuckets(byBrowser, d.byBrowser);
+        mergeBuckets(byView, d.byView);
+        if (Array.isArray(d.recent)) {
+            d.recent.forEach(item => recent.push(item));
+        }
+    }
+
+    recent.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+
+    return {
+        ok: true,
+        days,
+        today: dateKeys[0],
+        todayVisits: daily[0] ? daily[0].total : 0,
+        totalVisits,
+        uniqueDevices: uniqueDeviceSet.size,
+        byDeviceType,
+        byOS,
+        byBrowser,
+        byView,
+        daily,
+        recent: recent.slice(0, 200)
+    };
+}
+
+async function clearVisitDays(kv, keepDays = 30) {
+    const keep = Math.max(0, Math.min(365, Number(keepDays) || 0));
+    const cutoffDate = keep > 0 ? getVnDateString(Date.now() - keep * 24 * 3600 * 1000) : "9999-99-99";
+    let cursor = undefined;
+    let deleted = 0;
+
+    do {
+        const page = await kv.list({ prefix: VISIT_KV_PREFIX, cursor });
+        const toDelete = page.keys.filter(k => {
+            const dStr = k.name.slice(VISIT_KV_PREFIX.length);
+            return dStr < cutoffDate;
+        });
+        await Promise.all(toDelete.map(k => kv.delete(k.name)));
+        deleted += toDelete.length;
+        cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+
+    return { ok: true, deleted, keepDays: keep };
+}
+
 export default {
     async fetch(request, env) {
         if (request.method === "OPTIONS") {
@@ -280,12 +550,47 @@ export default {
                 ok: true,
                 service: "dangkycom-web-push",
                 serverTimeMs: Date.now(),
-                configured: Boolean(env.PUSH_SUBS && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_JWK)
+                configured: Boolean(env.PUSH_SUBS && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_JWK),
+                analytics: Boolean(env.PUSH_SUBS)
             });
         }
 
-        if (!env.PUSH_SUBS || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_JWK) {
-            return jsonResponse({ ok: false, error: "Worker thiếu PUSH_SUBS KV hoặc VAPID keys" }, 500);
+        // Ghi nhận lượt truy cập & thông tin thiết bị (công khai cho cả trang QR chưa đăng nhập)
+        if (request.method === "POST" && path === "/visit") {
+            if (!env.PUSH_SUBS) {
+                return jsonResponse({ ok: false, error: "Worker thiếu PUSH_SUBS KV" }, 500);
+            }
+            return recordVisit(request, env);
+        }
+
+        if (!env.PUSH_SUBS) {
+            return jsonResponse({ ok: false, error: "Worker thiếu PUSH_SUBS KV" }, 500);
+        }
+
+        // Xem thống kê lượt truy cập (chỉ Admin)
+        if (request.method === "GET" && path === "/visits") {
+            const caller = await verifyFirebaseUser(request, env);
+            if (!caller) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+            if (caller.role !== "Admin") return jsonResponse({ ok: false, error: "Forbidden" }, 403);
+            const days = url.searchParams.get("days") || "7";
+            const stats = await getVisitStats(env.PUSH_SUBS, days);
+            return jsonResponse(stats);
+        }
+
+        // Dọn dẹp log lượt truy cập cũ (chỉ Admin)
+        if (request.method === "POST" && path === "/visits/clear") {
+            const caller = await verifyFirebaseUser(request, env);
+            if (!caller) return jsonResponse({ ok: false, error: "Unauthorized" }, 401);
+            if (caller.role !== "Admin") return jsonResponse({ ok: false, error: "Forbidden" }, 403);
+            let body = {};
+            try { body = await request.json(); } catch (e) {}
+            const keepDays = body && body.keepDays !== undefined ? Number(body.keepDays) : 30;
+            const res = await clearVisitDays(env.PUSH_SUBS, keepDays);
+            return jsonResponse(res);
+        }
+
+        if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_JWK) {
+            return jsonResponse({ ok: false, error: "Worker thiếu VAPID keys" }, 500);
         }
 
         const caller = await verifyFirebaseUser(request, env);
