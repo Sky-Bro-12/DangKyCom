@@ -269,6 +269,62 @@ async function listAllSubscriptions(kv) {
 const VISIT_KV_PREFIX = "visit_day_";
 const MAX_RECENT_VISITS_PER_DAY = 150;
 const MAX_UNIQUE_DEVICES_PER_DAY = 500;
+const TURNSTILE_VISIT_ACTION = "visit";
+
+async function verifyTurnstileToken(token, request, env, expectedAction = TURNSTILE_VISIT_ACTION) {
+    const secret = env.TURNSTILE_SECRET;
+    if (!secret) {
+        // Nếu chưa cấu hình secret thì bỏ qua xác minh
+        return { ok: true, skipped: true };
+    }
+    const expectedHostnames = new Set(
+        String(env.TURNSTILE_HOSTNAMES || "")
+            .split(",")
+            .map(h => h.trim().toLowerCase())
+            .filter(Boolean)
+    );
+    if (
+        typeof token !== "string" ||
+        token.length === 0 ||
+        token.length > 2048 ||
+        expectedHostnames.size === 0
+    ) {
+        return { ok: false, error: "Turnstile verification required" };
+    }
+
+    const clientIp = request.headers.get("CF-Connecting-IP") || "";
+    try {
+        const params = new URLSearchParams({
+            secret,
+            response: token
+        });
+        if (clientIp) params.set("remoteip", clientIp);
+
+        const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            signal: AbortSignal.timeout(10000),
+            body: params
+        });
+        if (!r.ok) {
+            return { ok: false, error: `Siteverify HTTP ${r.status}` };
+        }
+        const result = await r.json();
+        const hostname = String((result && result.hostname) || "").toLowerCase();
+        if (
+            !result ||
+            result.success !== true ||
+            result.action !== expectedAction ||
+            !expectedHostnames.has(hostname)
+        ) {
+            return { ok: false, error: "Turnstile check failed" };
+        }
+        return { ok: true, hostname };
+    } catch (e) {
+        // Lỗi mạng hoặc phản hồi không hợp lệ -> chặn (fail closed)
+        return { ok: false, error: "Turnstile verification error" };
+    }
+}
 
 function getVnDateString(ms = Date.now()) {
     const vnMs = ms + 7 * 3600 * 1000;
@@ -331,6 +387,12 @@ async function recordVisit(request, env) {
         body = await request.json();
     } catch (e) {
         return jsonResponse({ ok: false, error: "Invalid JSON payload" }, 400);
+    }
+
+    // Xác minh chống bot/AI bằng Cloudflare Turnstile (server-side Siteverify)
+    const tsCheck = await verifyTurnstileToken(body.turnstileToken, request, env, TURNSTILE_VISIT_ACTION);
+    if (!tsCheck.ok) {
+        return jsonResponse({ ok: false, error: "Forbidden" }, 403);
     }
 
     const now = Date.now();
@@ -551,7 +613,8 @@ export default {
                 service: "dangkycom-web-push",
                 serverTimeMs: Date.now(),
                 configured: Boolean(env.PUSH_SUBS && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_JWK),
-                analytics: Boolean(env.PUSH_SUBS)
+                analytics: Boolean(env.PUSH_SUBS),
+                turnstile: Boolean(env.TURNSTILE_SECRET)
             });
         }
 

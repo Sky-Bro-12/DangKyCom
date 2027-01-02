@@ -1852,13 +1852,23 @@
     <script src="js/db.js?v=20261231-2"></script>
     <script src="js/auth.js?v=20261231-2"></script>
     <script src="js/notificationService.js?v=20261227-1"></script>
-    <script src="js/analyticsService.js?v=20270102-1"></script>
+    <script src="js/analyticsService.js?v=20270102-2"></script>
     <script src="js/mealService.js?v=20261227-1"></script>
     <script src="js/adminService.js?v=20261227-1"></script>
     <script src="js/memberService.js?v=20261227-1"></script>
     <script src="js/chatService.js?v=20261227-1"></script>
     <script src="js/scheduler.js?v=20261227-1"></script>
     <script src="js/app.js?v=20270102-1"></script>
+    <!-- KHUNG XÁC MINH NGƯỜI DÙNG (TURNSTILE - ẨN MẶC ĐỊNH, CHỈ HIỆN KHI CLOUDFLARE YÊU CẦU THAO TÁC) -->
+    <div id="turnstileChallengeOverlay" class="d-none position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center"
+        style="z-index: 2050; background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(2px);"
+        role="dialog" aria-modal="true" aria-label="Xác minh bảo mật">
+        <div class="card shadow-lg border-0 p-3 text-center" style="max-width: 360px; width: 92vw;">
+            <div class="fw-bold text-success mb-2">Xác minh bạn là người dùng</div>
+            <div id="turnstileWidgetMount" class="d-flex justify-content-center my-2"></div>
+        </div>
+    </div>
+
     <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "dcd257120378434a9e7913894ed100f9"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 

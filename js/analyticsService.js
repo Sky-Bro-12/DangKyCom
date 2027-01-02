@@ -3,6 +3,127 @@
  * Dùng chung Cloudflare Worker đã cấu hình trong PUSH_WORKER_CONFIG (không cần cài thư viện ngoài).
  */
 
+/**
+ * TurnstileGuard - Kiểm tra chống bot/AI ngầm bằng Cloudflare Turnstile (Managed + interaction-only).
+ * Bình thường hoàn toàn ẩn (không hiện thông báo trên màn hình).
+ * Chỉ hiện khung xác minh khi Cloudflare thực sự yêu cầu người dùng thao tác.
+ */
+const TurnstileGuard = {
+    SITEKEY: "0x4AAAAAAHN04ma0k823TPce",
+    ACTION: "visit",
+    _scriptPromise: null,
+    _widgetId: null,
+    _tokenPromise: null,
+    _resolveToken: null,
+    _timeoutId: null,
+
+    loadScript() {
+        if (window.turnstile && typeof window.turnstile.render === "function") {
+            return Promise.resolve(true);
+        }
+        if (this._scriptPromise) return this._scriptPromise;
+        this._scriptPromise = new Promise((resolve) => {
+            const existing = document.querySelector('script[src*="challenges.cloudflare.com/turnstile"]');
+            if (existing) {
+                existing.addEventListener("load", () => resolve(Boolean(window.turnstile)), { once: true });
+                existing.addEventListener("error", () => resolve(false), { once: true });
+                setTimeout(() => resolve(Boolean(window.turnstile)), 8000);
+                return;
+            }
+            const s = document.createElement("script");
+            s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+            s.async = true;
+            s.defer = true;
+            s.onload = () => resolve(Boolean(window.turnstile));
+            s.onerror = () => resolve(false);
+            document.head.appendChild(s);
+        });
+        return this._scriptPromise;
+    },
+
+    setOverlayVisible(visible) {
+        const el = document.getElementById("turnstileChallengeOverlay");
+        if (!el) return;
+        if (visible) {
+            el.classList.remove("d-none");
+        } else {
+            el.classList.add("d-none");
+        }
+    },
+
+    clearPendingTimeout() {
+        if (this._timeoutId) {
+            clearTimeout(this._timeoutId);
+            this._timeoutId = null;
+        }
+    },
+
+    finishToken(token) {
+        this.clearPendingTimeout();
+        this.setOverlayVisible(false);
+        const resolver = this._resolveToken;
+        this._resolveToken = null;
+        this._tokenPromise = null;
+        if (typeof resolver === "function") {
+            resolver(token || "");
+        }
+    },
+
+    async getToken(forceRefresh = false) {
+        if (this._tokenPromise) return this._tokenPromise;
+
+        const loaded = await this.loadScript();
+        if (!loaded || !window.turnstile || typeof window.turnstile.render !== "function") {
+            return "";
+        }
+
+        const mount = document.getElementById("turnstileWidgetMount");
+        if (!mount) return "";
+
+        this._tokenPromise = new Promise((resolve) => {
+            this._resolveToken = resolve;
+            this.clearPendingTimeout();
+            this._timeoutId = setTimeout(() => {
+                // Nếu kiểm tra ngầm không xong trong 15s (mạng chậm/chặn script), đóng gọn không treo web
+                this.finishToken("");
+            }, 15000);
+
+            try {
+                if (this._widgetId === null) {
+                    this._widgetId = window.turnstile.render(mount, {
+                        sitekey: this.SITEKEY,
+                        action: this.ACTION,
+                        appearance: "interaction-only",
+                        "before-interactive-callback": () => {
+                            // Chỉ hiện khung xác minh khi Cloudflare thực sự yêu cầu người dùng thao tác
+                            this.clearPendingTimeout();
+                            this.setOverlayVisible(true);
+                        },
+                        "after-interactive-callback": () => {
+                            this.setOverlayVisible(false);
+                        },
+                        callback: (token) => {
+                            this.finishToken(token);
+                        },
+                        "expired-callback": () => {
+                            this.finishToken("");
+                        },
+                        "error-callback": () => {
+                            this.finishToken("");
+                        }
+                    });
+                } else if (forceRefresh || typeof window.turnstile.reset === "function") {
+                    window.turnstile.reset(this._widgetId);
+                }
+            } catch (e) {
+                this.finishToken("");
+            }
+        });
+
+        return this._tokenPromise;
+    }
+};
+
 const AnalyticsService = {
     DEVICE_ID_KEY: "meal_app_analytics_device_id",
     SESSION_TRACKED_KEY: "meal_app_visit_tracked_session",
@@ -212,6 +333,12 @@ const AnalyticsService = {
 
         try {
             const payload = await this.collectDeviceInfo(options.view || "");
+            if (typeof TurnstileGuard !== "undefined" && typeof TurnstileGuard.getToken === "function") {
+                const tsToken = await TurnstileGuard.getToken(Boolean(options.force || userSig !== "guest"));
+                if (tsToken) {
+                    payload.turnstileToken = tsToken;
+                }
+            }
             const headers = { "Content-Type": "application/json" };
 
             if (currentUser) {
