@@ -2906,8 +2906,8 @@ getQrTargetUrl() {
         const pathname = window.location.pathname.replace(/\/+$/, "") + "/";
         return `${window.location.origin}${pathname}#public-stats`;
     }
-    // Mặc định luôn là URL triển khai vĩnh viễn trên GitHub Pages
-    return "https://sky-bro-12.github.io/DangKyCom/#public-stats";
+    // Mặc định luôn là URL triển khai vĩnh viễn trên Cloudflare Pages (không hiện tên tài khoản)
+    return "https://dangkycom.pages.dev/#public-stats";
 },
 
 handleQrUrlTypeChange(type) {
